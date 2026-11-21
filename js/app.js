@@ -272,6 +272,10 @@ class PainCaveApp {
     ui.toggleFullscreen();
   }
 
+  toggleTheme() {
+    ui.toggleTheme();
+  }
+
   resetWorkout() {
     if (workoutEngine.workout.length === 0) return;
     workoutEngine.isPaused = true;

@@ -48,9 +48,38 @@ export class UIManager {
   }
 
   init() {
+    this.initTheme();
     this.updateMiniRank();
     this.renderHeroTodayCard();
     document.addEventListener('fullscreenchange', () => this.handleFullscreenChange());
+  }
+
+  initTheme() {
+    const saved = typeof localStorage !== 'undefined' ? localStorage.getItem('painCaveTheme') : 'light';
+    const isDark = saved === 'dark';
+    this.applyTheme(isDark);
+  }
+
+  toggleTheme() {
+    const isDark = !document.body.classList.contains('dark-mode');
+    this.applyTheme(isDark);
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem('painCaveTheme', isDark ? 'dark' : 'light');
+    }
+  }
+
+  applyTheme(isDark) {
+    if (document.body && document.body.classList) {
+      document.body.classList.toggle('dark-mode', isDark);
+    }
+    const icon = document.getElementById('themeToggleIcon');
+    if (icon) {
+      icon.className = isDark ? 'ti ti-sun text-base' : 'ti ti-moon text-base';
+    }
+    if (typeof document.querySelector === 'function') {
+      const meta = document.querySelector('meta[name="theme-color"]');
+      if (meta) meta.setAttribute('content', isDark ? '#121212' : '#F6F6F8');
+    }
   }
 
   updateMiniRank() {
