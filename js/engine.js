@@ -138,6 +138,7 @@ class WorkoutEngine {
     const st = this.workout[this.currentStep];
     this.stepTotal = st.t;
     this.timeLeft = st.t;
+    bluetoothManager.setTargetZone(st.zone);
 
     if (this.onStepChange) {
       this.onStepChange({
@@ -184,6 +185,7 @@ class WorkoutEngine {
         const st = this.workout[this.currentStep];
         this.stepTotal = st.t;
         this.timeLeft = st.t;
+        bluetoothManager.setTargetZone(st.zone);
         soundEngine.playPhaseChangeTone();
         if (this.onStepChange) {
           this.onStepChange({
@@ -284,7 +286,7 @@ class WorkoutEngine {
         elapsed,
         this.sessionTitle,
         this.selectedLevel,
-        bluetoothManager.getHeartRateStats(),
+        bluetoothManager.getHeartRateStats(gamification.getMaxHR()),
         this.workoutMetadata || {}
       );
     }
@@ -311,7 +313,7 @@ class WorkoutEngine {
     soundEngine.playFinishFanfare();
 
     const elapsed = this.getTotalDuration();
-    const hrStats = bluetoothManager.getHeartRateStats();
+    const hrStats = bluetoothManager.getHeartRateStats(gamification.getMaxHR());
     const statsRecorded = gamification.recordWorkout(
       elapsed,
       this.sessionTitle,
@@ -410,6 +412,7 @@ class WorkoutEngine {
     this.stepTotal = saved.stepTotal || st.t;
     this.timeLeft = typeof saved.timeLeft === 'number' ? Math.max(1, saved.timeLeft) : st.t;
     this.isPaused = true; // Restaurar en pausa segura
+    bluetoothManager.setTargetZone(st.zone);
 
     this.requestWakeLock();
 

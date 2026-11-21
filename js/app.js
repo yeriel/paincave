@@ -37,38 +37,54 @@ class PainCaveApp {
       gamification.setMaxHR(189);
     }
 
+    // Sincronizar fase inicial con la semana automática del plan
+    const prog = trainingTracker.getCurrentProgress();
+    this.selectedLevel = prog.matchedPhase?.id || 'fase1';
+
     ui.init();
+    ui.updateLevelTabs(this.selectedLevel);
     workoutEngine.initVisibilityWatcher();
 
     // Conectar callbacks de Bluetooth
     bluetoothManager.onConnectionChange = (connected) => {
       const btn = document.getElementById('btnBluetooth');
+      const headerBleText = document.getElementById('headerBleText');
+      const headerBleIcon = document.getElementById('headerBleIcon');
       const label = document.getElementById('bpmLabel');
       const icon = document.getElementById('hrIcon');
+      const delta = document.getElementById('bpmDeltaIcon');
+
       if (connected) {
-        label.textContent = "BPM";
-        icon.classList.remove('hidden');
-        icon.classList.add('animate-heart-beat');
-        if (btn) {
-          btn.classList.remove('text-zinc-400');
-          btn.classList.add('text-[#FC5200]', 'border-[#FC5200]/40');
+        if (label) label.textContent = "BPM";
+        if (icon) {
+          icon.classList.remove('hidden');
+          icon.classList.add('animate-heart-beat');
         }
+        if (delta) delta.classList.remove('hidden');
+        if (btn) btn.classList.add('ble-connected');
+        if (headerBleText) headerBleText.textContent = 'OK';
+        if (headerBleIcon) headerBleIcon.className = 'ti ti-heart-filled text-sm text-rose-500 animate-heart-beat';
       } else {
-        label.textContent = "Conectar";
-        icon.classList.add('hidden');
-        icon.classList.remove('animate-heart-beat');
-        if (btn) {
-          btn.classList.remove('text-[#FC5200]', 'border-[#FC5200]/40');
-          btn.classList.add('text-zinc-400');
+        if (label) label.textContent = "Conectar";
+        if (icon) {
+          icon.classList.add('hidden');
+          icon.classList.remove('animate-heart-beat');
         }
         document.getElementById('bpmVal').textContent = "—";
-        const delta = document.getElementById('bpmDeltaIcon');
-        if (delta) delta.classList.add('hidden');
+        if (delta) {
+          delta.textContent = '';
+          delta.classList.add('hidden');
+        }
+        if (btn) btn.classList.remove('ble-connected');
+        if (headerBleText) headerBleText.textContent = 'BLE';
+        if (headerBleIcon) headerBleIcon.className = 'ti ti-bluetooth text-sm text-[#FC5200]';
       }
     };
 
     bluetoothManager.onBpmUpdate = (bpm) => {
       document.getElementById('bpmVal').textContent = bpm;
+      const headerBleText = document.getElementById('headerBleText');
+      if (headerBleText) headerBleText.textContent = `${bpm}`;
       if (workoutEngine.workout.length > 0) {
         ui.updateInterfaceColors(bpm, null, true);
       }
@@ -95,8 +111,10 @@ class PainCaveApp {
       }
       ui.showWorkoutSummaryModal(summaryData);
       ui.resetDisplay();
-      ui.renderTrainingTrackerWidget();
       ui.updateMiniRank();
+      ui.renderHeroTodayCard();
+      if (ui.activeView === 'progress') ui.renderProgressView();
+      if (ui.activeView === 'profile') ui.renderProfileView();
     };
 
     workoutEngine.onStatusChange = ({ isRunning, isPaused }) => {
@@ -131,24 +149,8 @@ class PainCaveApp {
       }
     }
 
-    // Renderizar Pool de Rutinas
+    // Renderizar Pool de Rutinas y vista inicial
     ui.renderRoutinesPool(this.selectedLevel, this.activeCategory);
-
-    // Eventos de controles globales
-    const voiceToggle = document.getElementById('voiceToggle');
-    if (voiceToggle) {
-      voiceToggle.addEventListener('change', (e) => {
-        soundEngine.setVoiceEnabled(e.target.checked);
-      });
-    }
-
-    const diffSelect = document.getElementById('difficulty');
-    if (diffSelect) {
-      diffSelect.value = this.selectedLevel;
-      diffSelect.addEventListener('change', (e) => {
-        this.setLevel(e.target.value);
-      });
-    }
   }
 
   setLevel(level) {
@@ -160,15 +162,26 @@ class PainCaveApp {
 
   setCategoryFilter(category) {
     this.activeCategory = category;
-    // Actualizar botones de categoría con paleta Strava Dark
     document.querySelectorAll('.cat-pill').forEach(btn => {
-      if (btn.dataset.category === category) {
-        btn.className = "cat-pill px-2.5 py-1 rounded-lg text-xs font-bold bg-[#FC5200] text-white transition-colors shrink-0 shadow-sm";
-      } else {
-        btn.className = "cat-pill px-2.5 py-1 rounded-lg text-xs font-semibold bg-[#252525] text-zinc-300 hover:text-white transition-colors border border-[#333333] shrink-0";
-      }
+      btn.classList.toggle('chip-active', btn.dataset.category === category);
     });
     ui.renderRoutinesPool(this.selectedLevel, this.activeCategory);
+  }
+
+  toggleVoiceQuick() {
+    const nextState = !soundEngine.voiceEnabled;
+    soundEngine.setVoiceEnabled(nextState);
+    const lbl = document.getElementById('voiceQuickLabel');
+    const btn = document.getElementById('voiceQuickBtn');
+    if (lbl) lbl.textContent = nextState ? 'Voz ON' : 'Voz OFF';
+    if (btn) {
+      btn.classList.toggle('text-[#FC5200]', nextState);
+      btn.classList.toggle('text-zinc-400', !nextState);
+    }
+    if (nextState) {
+      soundEngine.init();
+      soundEngine.testVoice();
+    }
   }
 
   openPreWorkoutModal(routineId) {
@@ -187,6 +200,7 @@ class PainCaveApp {
       routine: routine.steps,
       name: `${routine.title} · ${phaseLabel}`,
       routineId: routine.id,
+      category: routine.category || null,
       day: routine.day,
       phaseId: this.selectedLevel,
       phaseName: phaseLabel,
@@ -203,8 +217,8 @@ class PainCaveApp {
     listEl.innerHTML = '';
     routine.steps.forEach((st, idx) => {
       const item = document.createElement('div');
-      item.className = 'flex items-center justify-between py-2 border-b border-[#2D2D2D] last:border-b-0 text-xs';
-      
+      item.className = 'flex items-center justify-between py-2 pc-border-t first:border-t-0 text-xs';
+
       const tags = [];
       if (st.cadence) tags.push(`${st.cadence} RPM`);
       if (st.zone) tags.push(`${getZoneBpmRange(st.zone)} BPM`);
@@ -213,10 +227,10 @@ class PainCaveApp {
 
       item.innerHTML = `
         <div class="truncate mr-2">
-          <span class="font-bold text-white text-xs">${idx + 1}. ${st.phase}</span>
-          <span class="text-[10px] sm:text-[11px] text-zinc-400 block font-mono">${tags.join(' · ')}</span>
+          <span class="font-bold pc-text text-xs">${idx + 1}. ${st.phase}</span>
+          <span class="text-[10px] sm:text-[11px] pc-muted block font-mono">${tags.join(' · ')}</span>
         </div>
-        <span class="font-mono text-zinc-300 shrink-0 font-bold text-xs">${formatTime(st.t)}</span>
+        <span class="font-mono pc-text shrink-0 font-bold text-xs">${formatTime(st.t)}</span>
       `;
       listEl.appendChild(item);
     });
@@ -278,18 +292,19 @@ class PainCaveApp {
   }
 
   confirmExit(saveXP) {
-    const statsRecorded = workoutEngine.stop(saveXP);
+    workoutEngine.stop(saveXP);
     ui.closeModals();
     ui.resetDisplay();
     ui.updateMiniRank();
+    if (ui.activeView === 'progress') ui.renderProgressView();
+    if (ui.activeView === 'profile') ui.renderProfileView();
   }
 
   resumeSavedState() {
     const ok = workoutEngine.resumeSavedState();
     if (ok) {
       this.selectedLevel = workoutEngine.selectedLevel;
-      const diffSelect = document.getElementById('difficulty');
-      if (diffSelect) diffSelect.value = this.selectedLevel;
+      ui.updateLevelTabs(this.selectedLevel);
       ui.closeModals();
       ui.buildDots(workoutEngine.workout.length);
       ui.updateDots(workoutEngine.currentStep, workoutEngine.workout.length);
@@ -354,13 +369,13 @@ class PainCaveApp {
       listEl.innerHTML = '';
       steps.forEach((st, idx) => {
         const item = document.createElement('div');
-        item.className = 'flex items-center justify-between py-1.5 border-b border-[#2D2D2D] last:border-b-0 text-xs';
+        item.className = 'flex items-center justify-between py-1.5 pc-border-t first:border-t-0 text-xs';
         item.innerHTML = `
           <div class="truncate mr-2">
-            <span class="font-bold text-white">${idx + 1}. ${st.phase}</span>
-            <span class="text-[10px] text-zinc-400 block">${st.posture === 'aero' ? '🚴 Aero' : (st.posture === 'de pie' ? '⚡ De pie' : '🪑 Sentado')} · ${st.cadence ? st.cadence + ' RPM · ' : ''}RPE ${st.rpe || '—'}</span>
+            <span class="font-bold pc-text">${idx + 1}. ${st.phase}</span>
+            <span class="text-[10px] pc-muted block">${st.posture === 'aero' ? '🚴 Aero' : (st.posture === 'de pie' ? '⚡ De pie' : '🪑 Sentado')} · ${st.cadence ? st.cadence + ' RPM · ' : ''}RPE ${st.rpe || '—'}</span>
           </div>
-          <span class="font-mono text-zinc-300 shrink-0 font-semibold">${formatTime(st.t)}</span>
+          <span class="font-mono pc-text shrink-0 font-semibold">${formatTime(st.t)}</span>
         `;
         listEl.appendChild(item);
       });
@@ -371,16 +386,8 @@ class PainCaveApp {
     }
   }
 
-  showStatsModal(tab = 'tracking') {
-    ui.showStatsModal(tab);
-  }
-
-  openTrackingModal(tab = 'tracking') {
-    ui.showStatsModal(tab);
-  }
-
-  switchStatsTab(tabName) {
-    ui.switchStatsTab(tabName);
+  switchView(viewName) {
+    ui.switchView(viewName);
   }
 
   selectCalendarDate(dateStr) {
@@ -393,19 +400,22 @@ class PainCaveApp {
 
   alignCycleDay(cycleDay) {
     trainingTracker.setCycleAnchor(formatDateISO(new Date()), cycleDay);
+    ui.renderHeroTodayCard();
     ui.renderRoutinesPool(this.selectedLevel, this.activeCategory);
-    if (ui.activeStatsTab === 'tracking') {
-      ui.renderTrackingTab();
+    if (ui.activeView === 'progress') {
+      ui.renderProgressView();
     }
   }
 
   changePlanWeek(weekNumber) {
-    const valid = parseInt(weekNumber) || 1;
+    const valid = parseInt(weekNumber, 10) || 1;
     trainingTracker.setCurrentWeek(valid);
     this.selectedLevel = trainingTracker.plan.currentPhaseId;
-    ui.renderTrainingTrackerWidget();
-    if (ui.activeStatsTab === 'tracking') {
-      ui.renderTrackingTab();
+    ui.updateLevelTabs(this.selectedLevel);
+    ui.updateMiniRank();
+    ui.renderHeroTodayCard();
+    if (ui.activeView === 'progress') {
+      ui.renderProgressView();
     }
     ui.renderRoutinesPool(this.selectedLevel, this.activeCategory);
   }
@@ -418,9 +428,11 @@ class PainCaveApp {
   resetPlanToWeek1() {
     trainingTracker.resetProgress();
     this.selectedLevel = 'fase1';
-    ui.renderTrainingTrackerWidget();
-    if (ui.activeStatsTab === 'tracking') {
-      ui.renderTrackingTab();
+    ui.updateLevelTabs('fase1');
+    ui.updateMiniRank();
+    ui.renderHeroTodayCard();
+    if (ui.activeView === 'progress') {
+      ui.renderProgressView();
     }
     ui.renderRoutinesPool('fase1', this.activeCategory);
   }
@@ -480,8 +492,9 @@ class PainCaveApp {
           throw new Error("El archivo no tiene el formato de Pain Cave.");
         }
         ui.updateMiniRank();
-        ui.renderTrainingTrackerWidget();
-        ui.showStatsModal('tracking');
+        ui.renderHeroTodayCard();
+        ui.renderProgressView();
+        ui.renderProfileView();
         alert("¡Datos y plan importados con éxito!");
       } catch (err) {
         alert("Error al importar: " + err.message);
@@ -489,10 +502,6 @@ class PainCaveApp {
     };
     reader.readAsText(file);
     event.target.value = '';
-  }
-
-  downloadTCX() {
-    ui.downloadCurrentSessionTCX();
   }
 
   testVoice() {

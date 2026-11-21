@@ -1,15 +1,15 @@
 /**
  * Manejador de la Interfaz de Usuario (UI) y Visualización
- * Minimalista, directo al grano y enfocado en la experiencia deportiva
+ * Flujo de 3 vistas (Entrenar / Progreso / Perfil) + Modo Cockpit dedicado al manillar
  */
 
 import { gamification } from './gamification.js';
-import { getZoneBpmRange, ROUTINES_POOL } from './workouts.js';
-import { exportToTCX } from './exporter.js';
+import { ROUTINES_POOL } from './workouts.js';
+import { ZONE_COLORS, ZONE_LABELS, getZoneBpmBounds, getZoneBpmRange } from './constants.js';
 import { soundEngine } from './audio.js';
 import { trainingTracker, formatDateISO, getCycleDayForDate, ROTATING_CYCLE_DAYS } from './trainingTracker.js';
 
-const CIRC = 2 * Math.PI * 90; // Radio SVG 90px (~565.48)
+const CIRC = 2 * Math.PI * 90;
 
 export function formatTime(seconds) {
   const m = Math.floor(seconds / 60);
@@ -17,26 +17,23 @@ export function formatTime(seconds) {
   return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
 }
 
-export function generateMiniProfileSvg(steps) {
+export function generateMiniProfileSvg(steps, width = 90, height = 20) {
   const total = steps.reduce((a, s) => a + s.t, 0);
   if (total === 0) return '';
-  const zoneColors = { 1: '#3b82f6', 2: '#10b981', 3: '#eab308', 'SS': '#f59e0b', 'ss': '#f59e0b', 4: '#f97316', 5: '#ef4444' };
   let x = 0;
-  const svgWidth = 90;
-  const svgHeight = 20;
   let rects = '';
 
   steps.forEach(st => {
-    const w = Math.max(1.2, (st.t / total) * svgWidth);
+    const w = Math.max(1.2, (st.t / total) * width);
     const rpeVal = st.rpe || (st.zone === 'SS' ? 7.8 : (st.zone ? st.zone * 2 : 5));
-    const h = Math.max(3, Math.min(svgHeight, (rpeVal / 10) * svgHeight));
-    const y = svgHeight - h;
-    const color = zoneColors[st.zone] || zoneColors[st.zone || 2] || '#10b981';
+    const h = Math.max(3, Math.min(height, (rpeVal / 10) * height));
+    const y = height - h;
+    const color = ZONE_COLORS[st.zone] || ZONE_COLORS[2];
     rects += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" fill="${color}" rx="1" />`;
     x += w;
   });
 
-  return `<svg width="${svgWidth}" height="${svgHeight}" viewBox="0 0 ${svgWidth} ${svgHeight}" class="overflow-hidden rounded opacity-80 group-hover:opacity-100 transition-opacity shrink-0">${rects}</svg>`;
+  return `<svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" class="overflow-hidden rounded opacity-85 group-hover:opacity-100 transition-opacity shrink-0">${rects}</svg>`;
 }
 
 export class UIManager {
@@ -44,98 +41,132 @@ export class UIManager {
     this.CIRC = CIRC;
     this.currentWorkoutSteps = [];
     this.currentStep = null;
-    this.lastCompletedSessionData = null;
     this.selectedCalendarDate = formatDateISO(new Date());
     this.calendarViewDate = new Date();
-    this.activeStatsTab = 'tracking';
+    this.activeView = 'train';
+    this.isRideActive = false;
   }
 
   init() {
     this.updateMiniRank();
-    this.renderTrainingTrackerWidget();
+    this.renderHeroTodayCard();
     document.addEventListener('fullscreenchange', () => this.handleFullscreenChange());
   }
 
   updateMiniRank() {
-    const stats = gamification.getStats();
-    const rank = gamification.calculateRank(stats.totalXP || 0);
-    const el = document.getElementById('miniRankText');
-    if (el) el.textContent = rank.title;
+    const prog = trainingTracker.getCurrentProgress();
+    const sub = document.getElementById('headerSubLabel');
+    if (sub && !this.isRideActive) {
+      sub.textContent = `Sem ${prog.currentWeek} de ${prog.totalWeeks} · ${prog.matchedPhase.name}`;
+    }
+  }
 
-    const pill = document.getElementById('headerTrackerPill');
-    if (pill) {
-      const prog = trainingTracker.getCurrentProgress();
-      pill.textContent = `Sem ${prog.currentWeek}`;
+  switchView(viewName) {
+    this.activeView = viewName;
+    const views = {
+      train: document.getElementById('viewTrain'),
+      progress: document.getElementById('viewProgress'),
+      profile: document.getElementById('viewProfile')
+    };
+    const navBtns = {
+      train: document.getElementById('navBtnTrain'),
+      progress: document.getElementById('navBtnProgress'),
+      profile: document.getElementById('navBtnProfile')
+    };
+    const titles = {
+      train: 'Entrenar',
+      progress: 'Progreso',
+      profile: 'Perfil'
+    };
+
+    const label = document.getElementById('sessionLabel');
+    if (label && !this.isRideActive) {
+      label.textContent = titles[viewName] || 'Pain Cave';
+    }
+    this.updateMiniRank();
+
+    Object.keys(views).forEach(k => {
+      if (views[k]) views[k].classList.toggle('hidden', k !== viewName);
+      if (navBtns[k]) {
+        navBtns[k].classList.toggle('nav-active', k === viewName);
+      }
+    });
+
+    if (viewName === 'progress') {
+      this.renderProgressView();
+    } else if (viewName === 'profile') {
+      this.renderProfileView();
+    } else {
+      this.renderHeroTodayCard();
     }
   }
 
   updateLevelTabs(selectedLevel) {
     document.querySelectorAll('.level-tab').forEach(tab => {
-      if (tab.dataset.level === selectedLevel) {
-        tab.className = 'level-tab px-2.5 py-1 rounded-md text-xs font-bold transition-all bg-[#FC5200] text-white shadow-sm';
-      } else {
-        tab.className = 'level-tab px-2.5 py-1 rounded-md text-xs font-bold transition-all text-zinc-400 hover:text-white';
-      }
+      tab.classList.toggle('segmented-active', tab.dataset.level === selectedLevel);
     });
   }
 
   setRideMode(isRunning, isPaused = false) {
-    const catalog = document.getElementById('catalogSection');
+    this.isRideActive = isRunning;
+    const cockpit = document.getElementById('cockpitSection');
+    const views = document.getElementById('viewsContainer');
+    const bottomNav = document.getElementById('bottomNav');
     const profile = document.getElementById('workoutProfileContainer');
     const controls = document.getElementById('inRideControls');
     const pauseBtn = document.getElementById('btnMainPause');
     const pauseBadge = document.getElementById('timerPauseBadge');
 
     if (isRunning) {
-      if (catalog) catalog.classList.add('hidden');
+      if (cockpit) cockpit.classList.remove('hidden');
+      if (views) views.classList.add('hidden');
+      if (bottomNav) bottomNav.classList.add('hidden');
       if (profile) profile.classList.remove('hidden');
       if (controls) controls.classList.remove('hidden');
-      if (pauseBadge) {
-        if (isPaused) {
-          pauseBadge.classList.remove('hidden');
-        } else {
-          pauseBadge.classList.add('hidden');
-        }
-      }
+      if (pauseBadge) pauseBadge.classList.toggle('hidden', !isPaused);
       if (pauseBtn) {
         pauseBtn.innerHTML = isPaused ? '<i class="ti ti-player-play text-lg"></i> REANUDAR' : '<i class="ti ti-player-pause text-lg"></i> PAUSAR';
-        pauseBtn.className = isPaused 
+        pauseBtn.className = isPaused
           ? 'flex-1 py-3.5 rounded-xl font-black text-sm text-white bg-emerald-600 hover:bg-emerald-500 flex items-center justify-center gap-2 active:scale-95 transition-all shadow-md'
           : 'flex-1 py-3.5 rounded-xl font-black text-sm text-white bg-[#FC5200] hover:bg-[#E04800] flex items-center justify-center gap-2 active:scale-95 transition-all shadow-md';
       }
     } else {
-      if (catalog) catalog.classList.remove('hidden');
+      if (cockpit) cockpit.classList.add('hidden');
+      if (views) views.classList.remove('hidden');
+      if (bottomNav) bottomNav.classList.remove('hidden');
       if (profile) profile.classList.add('hidden');
       if (controls) controls.classList.add('hidden');
       if (pauseBadge) pauseBadge.classList.add('hidden');
-      this.updateTrackingHeader();
+      this.updateMiniRank();
+      this.renderHeroTodayCard();
     }
   }
 
   toggleFullscreen() {
     const btn = document.getElementById('btnFullscreen');
     if (!document.fullscreenElement) {
-      document.documentElement.requestFullscreen().catch(() => {});
-      if (btn) btn.innerHTML = '<i class="ti ti-minimize text-lg"></i>';
+      document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => {
+        document.documentElement.requestFullscreen().catch(() => {});
+      });
+      document.body.classList.add('is-fullscreen');
+      if (btn) btn.innerHTML = '<i class="ti ti-minimize text-base"></i>';
     } else {
       if (document.exitFullscreen) {
         document.exitFullscreen().catch(() => {});
       }
-      if (btn) btn.innerHTML = '<i class="ti ti-maximize text-lg"></i>';
+      document.body.classList.remove('is-fullscreen');
+      if (btn) btn.innerHTML = '<i class="ti ti-maximize text-base"></i>';
     }
   }
 
   handleFullscreenChange() {
     const btn = document.getElementById('btnFullscreen');
+    const active = Boolean(document.fullscreenElement);
+    document.body.classList.toggle('is-fullscreen', active);
     if (!btn) return;
-    if (document.fullscreenElement) {
-      btn.innerHTML = '<i class="ti ti-minimize text-lg"></i>';
-    } else {
-      btn.innerHTML = '<i class="ti ti-maximize text-lg"></i>';
-    }
+    btn.innerHTML = active ? '<i class="ti ti-minimize text-base"></i>' : '<i class="ti ti-maximize text-base"></i>';
   }
 
-  // Actualiza los colores de la tarjeta según pulso real o RPE estimado
   updateInterfaceColors(currentBpm, fallbackRpe, isHRMConnected) {
     let color = '#FC5200';
     const card = document.getElementById('mainCard');
@@ -143,82 +174,71 @@ export class UIManager {
     const bpmLabel = document.getElementById('bpmLabel');
 
     if (card) {
-      card.className = "bg-[#1E1E1E] border border-[#2D2D2D] rounded-2xl p-4 shadow-xl transition-all duration-500 relative";
+      card.className = "pc-card rounded-2xl p-4 transition-all duration-500 relative";
     }
 
     if (isHRMConnected && currentBpm) {
       const maxHr = gamification.getMaxHR();
       const pct = (currentBpm / maxHr) * 100;
       if (pct < 60) {
-        color = '#71717A';
-        if (card) card.classList.add('border-zinc-700');
-      } else if (pct < 71) {
+        color = '#9CA3AF';
+      } else if (pct < 75) {
         color = '#10B981';
-        if (card) card.classList.add('bg-emerald-950/20', 'border-emerald-500/40');
-      } else if (pct < 81) {
+        if (card) card.classList.add('zone-card-z2');
+      } else if (pct < 85) {
         color = '#EAB308';
-        if (card) card.classList.add('bg-yellow-950/20', 'border-yellow-500/40');
-      } else if (pct < 91) {
+        if (card) card.classList.add('zone-card-z3');
+      } else if (pct < 94) {
         color = '#FC5200';
-        if (card) card.classList.add('bg-[#FC5200]/10', 'border-[#FC5200]/50');
+        if (card) card.classList.add('zone-card-ss');
       } else {
         color = '#EF4444';
-        if (card) card.classList.add('bg-rose-950/20', 'border-rose-500/50');
+        if (card) card.classList.add('zone-card-z5');
       }
 
-      // Indicador periférico de zona objetivo en el manillar
       if (this.currentStep && this.currentStep.zone) {
-        const zone = this.currentStep.zone;
-        let minBpm = 0, maxBpm = 999;
-        if (zone === 'SS' || zone === 'ss') {
-          minBpm = Math.round(maxHr * 0.83);
-          maxBpm = Math.round(maxHr * 0.88);
-        } else {
-          const zNum = parseInt(zone, 10);
-          if (zNum === 1) { minBpm = 0; maxBpm = Math.round(maxHr * 0.60) - 1; }
-          else if (zNum === 2) { minBpm = Math.round(maxHr * 0.60); maxBpm = Math.round(maxHr * 0.74); }
-          else if (zNum === 3) { minBpm = Math.round(maxHr * 0.75); maxBpm = Math.round(maxHr * 0.85); }
-          else if (zNum === 4) { minBpm = Math.round(maxHr * 0.85); maxBpm = Math.round(maxHr * 0.94); }
-          else if (zNum === 5) { minBpm = Math.round(maxHr * 0.94); maxBpm = maxHr; }
-        }
-
+        const bounds = getZoneBpmBounds(this.currentStep.zone, maxHr);
         if (bpmDeltaIcon && bpmLabel) {
-          if (currentBpm < minBpm) {
+          bpmDeltaIcon.classList.remove('hidden');
+          if (currentBpm < bounds.min) {
             bpmDeltaIcon.textContent = '↑';
-            bpmDeltaIcon.className = 'text-xs font-bold font-mono text-amber-400';
+            bpmDeltaIcon.className = 'text-xs font-bold font-mono pc-amber';
             bpmLabel.textContent = 'Sube el ritmo';
-          } else if (currentBpm > maxBpm) {
+          } else if (currentBpm > bounds.max) {
             bpmDeltaIcon.textContent = '↓';
-            bpmDeltaIcon.className = 'text-xs font-bold font-mono text-rose-400';
+            bpmDeltaIcon.className = 'text-xs font-bold font-mono pc-rose';
             bpmLabel.textContent = 'Baja el ritmo';
           } else {
             bpmDeltaIcon.textContent = '✓';
-            bpmDeltaIcon.className = 'text-xs font-bold font-mono text-emerald-400';
+            bpmDeltaIcon.className = 'text-xs font-bold font-mono pc-emerald';
             bpmLabel.textContent = 'En zona';
           }
         }
       } else if (bpmDeltaIcon && bpmLabel) {
         bpmDeltaIcon.textContent = '';
+        bpmDeltaIcon.classList.add('hidden');
         bpmLabel.textContent = 'Pulsómetro BLE';
       }
     } else {
-      if (bpmDeltaIcon) bpmDeltaIcon.textContent = '';
-      if (bpmLabel) bpmLabel.textContent = 'Pulsómetro BLE';
+      if (bpmDeltaIcon) {
+        bpmDeltaIcon.textContent = '';
+        bpmDeltaIcon.classList.add('hidden');
+      }
+      if (bpmLabel) bpmLabel.textContent = isHRMConnected ? 'Conectado' : 'Conectar';
 
       const rpe = fallbackRpe !== null && fallbackRpe !== undefined ? fallbackRpe : 4;
       if (card) {
         if (rpe <= 4) {
           color = '#10B981';
-          card.classList.add('border-[#2D2D2D]');
         } else if (rpe <= 6.5) {
           color = '#EAB308';
-          card.classList.add('border-yellow-600/30');
+          card.classList.add('zone-card-z3');
         } else if (rpe <= 8.5) {
           color = '#FC5200';
-          card.classList.add('bg-[#FC5200]/10', 'border-[#FC5200]/40');
+          card.classList.add('zone-card-ss');
         } else {
           color = '#EF4444';
-          card.classList.add('bg-rose-950/20', 'border-rose-500/50');
+          card.classList.add('zone-card-z5');
         }
       }
     }
@@ -227,14 +247,12 @@ export class UIManager {
     if (ring) ring.style.stroke = color;
   }
 
-  // Renderiza el paso activo en la pantalla principal
   renderStep({ step, stepIndex, totalSteps, nextStep }, isHRMConnected, currentBpm) {
     this.currentStep = step;
     document.getElementById('sessionLabel').textContent = step.phase;
     document.getElementById('exPhase').textContent = `FASE ${stepIndex + 1} / ${totalSteps}`;
     document.getElementById('exName').textContent = step.phase;
 
-    // Badge de postura
     const postBadge = document.getElementById('exPostureBadge');
     const postText = document.getElementById('exPostureText');
     const postIcon = document.getElementById('exPostureIcon');
@@ -243,74 +261,63 @@ export class UIManager {
     if (step.posture === 'aero') {
       postText.textContent = 'Posición Aero';
       postIcon.textContent = '🚴';
-      postBadge.className = 'flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] uppercase tracking-wider font-extrabold bg-cyan-950/90 text-cyan-200 border border-cyan-500/50 shadow-sm';
+      postBadge.className = 'flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] uppercase tracking-wider font-extrabold pc-pill-orange-soft';
     } else if (step.posture === 'de pie') {
       postText.textContent = 'De pie';
       postIcon.textContent = '⚡';
-      postBadge.className = 'flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] uppercase tracking-wider font-extrabold bg-amber-900/80 text-amber-200 border border-amber-500/50';
+      postBadge.className = 'flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] uppercase tracking-wider font-extrabold pc-tile pc-amber';
     } else {
       postText.textContent = 'Sentado';
       postIcon.textContent = '🪑';
-      postBadge.className = 'flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] uppercase tracking-wider font-extrabold bg-[#252525] text-zinc-200 border border-[#333333]';
+      postBadge.className = 'flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] uppercase tracking-wider font-extrabold pc-tile pc-muted';
     }
 
-    // 1. Cadencia y Metrónomo Visual
     document.getElementById('cadenceVal').textContent = step.cadence ? step.cadence : '—';
     document.getElementById('cadenceUnit').textContent = step.cadence ? 'RPM' : 'Libre';
-    
+
     const pacerDot = document.getElementById('cadencePacerDot');
     if (pacerDot) {
       if (step.cadence && step.cadence > 0) {
         pacerDot.classList.remove('hidden');
-        const period = (60 / step.cadence).toFixed(2);
-        pacerDot.style.animationDuration = `${period}s`;
+        pacerDot.style.animationDuration = `${(60 / step.cadence).toFixed(2)}s`;
       } else {
         pacerDot.classList.add('hidden');
       }
     }
 
-    // 2. Zona
     const zoneStr = step.zone ? (String(step.zone).toUpperCase() === 'SS' ? 'SS' : 'Z' + step.zone) : '—';
     document.getElementById('zoneVal').textContent = zoneStr;
     document.getElementById('zoneBpmTarget').textContent = step.zone ? getZoneBpmRange(step.zone) + ' BPM' : 'BPM';
 
-    // 3. RPE
     document.getElementById('rpeVal').textContent = step.rpe !== null ? step.rpe : '—';
     document.getElementById('rpeFill').style.width = step.rpe ? (step.rpe / 10 * 100) + '%' : '0%';
 
-    // 4. Pulso
     document.getElementById('bpmVal').textContent = (isHRMConnected && currentBpm) ? currentBpm : '—';
     this.updateInterfaceColors(currentBpm, step.rpe, isHRMConnected);
 
-    // Indicador de pasos / Dots
     document.getElementById('stepCounter').textContent = `${stepIndex + 1} / ${totalSteps}`;
     this.updateDots(stepIndex, totalSteps);
 
-    // Reiniciar anillo SVG
     const ring = document.getElementById('timerRing');
     if (ring) ring.style.strokeDashoffset = 0;
 
-    // Siguiente paso
     if (nextStep) {
       document.getElementById('nextName').textContent = nextStep.phase;
       const details = [];
       if (nextStep.cadence) details.push(`${nextStep.cadence} RPM`);
       if (nextStep.rpe) details.push(`RPE ${nextStep.rpe}`);
       details.push(formatTime(nextStep.t));
-      const postTag = nextStep.posture === 'aero' ? '🚴 Aero' : (nextStep.posture === 'de pie' ? '⚡ De pie' : '🪑 Sentado');
-      details.push(postTag);
+      details.push(nextStep.posture === 'aero' ? '🚴 Aero' : (nextStep.posture === 'de pie' ? '⚡ De pie' : '🪑 Sentado'));
       document.getElementById('nextMeta').textContent = details.join(' · ');
     } else {
       document.getElementById('nextName').textContent = 'Meta';
       document.getElementById('nextMeta').textContent = 'Último bloque';
     }
 
-    // Resaltar bloque actual en la barra de perfil visual
     this.highlightProfileStep(stepIndex);
   }
 
-  // Actualización de cada segundo
-  renderTick({ timeLeft, stepTotal, elapsedTotal, durationTotal, stepProgress, globalProgress }) {
+  renderTick({ timeLeft, stepTotal, elapsedTotal, durationTotal, globalProgress }) {
     document.getElementById('timerDisplay').textContent = formatTime(timeLeft);
     const ring = document.getElementById('timerRing');
     if (ring) {
@@ -319,14 +326,12 @@ export class UIManager {
     document.getElementById('globalTime').textContent = `${formatTime(elapsedTotal)} / ${formatTime(durationTotal)}`;
     document.getElementById('globalProgress').style.width = `${Math.min(100, globalProgress * 100)}%`;
 
-    // Actualizar indicador en la barra de perfil
     const marker = document.getElementById('profileProgressMarker');
     if (marker) {
       marker.style.left = `${Math.min(100, globalProgress * 100)}%`;
     }
   }
 
-  // Dibuja la barra gráfica con el perfil de bloques del entrenamiento (Workout Profile Bar)
   renderWorkoutProfileBar(steps) {
     this.currentWorkoutSteps = steps;
     const container = document.getElementById('workoutProfileBar');
@@ -336,37 +341,21 @@ export class UIManager {
     const totalDuration = steps.reduce((a, s) => a + s.t, 0);
     if (totalDuration === 0) return;
 
-    const zoneColors = {
-      1: '#3b82f6',         // Azul (Z1)
-      2: '#10b981',         // Verde (Z2)
-      3: '#eab308',         // Amarillo (Z3)
-      'SS': '#F59E0B',      // Ámbar/Naranja dorado (Sweet Spot)
-      'ss': '#F59E0B',
-      4: '#f97316',         // Naranja (Z4)
-      5: '#ef4444'          // Rojo (Z5)
-    };
-
     steps.forEach((st, idx) => {
       const widthPct = (st.t / totalDuration) * 100;
       const rpeVal = st.rpe || (st.zone === 'SS' ? 7.8 : (st.zone ? st.zone * 2 : 5));
       const heightPct = Math.max(30, Math.min(100, (rpeVal / 10) * 100));
-      const color = zoneColors[st.zone] || zoneColors[st.zone || 2] || '#F59E0B';
+      const color = ZONE_COLORS[st.zone] || ZONE_COLORS[2];
 
       const block = document.createElement('div');
       block.id = `profile-step-${idx}`;
       block.className = "relative h-full flex flex-col justify-end group transition-all duration-300";
       block.style.width = `${widthPct}%`;
-
-      block.innerHTML = `
-        <div class="w-full rounded-t-sm transition-all duration-300 opacity-75 group-hover:opacity-100" 
-             style="height: ${heightPct}%; background-color: ${color};">
-        </div>
-      `;
+      block.innerHTML = `<div class="w-full rounded-t-sm transition-all duration-300 opacity-75 group-hover:opacity-100" style="height: ${heightPct}%; background-color: ${color};"></div>`;
       block.title = `${idx + 1}. ${st.phase} (${formatTime(st.t)})`;
       container.appendChild(block);
     });
 
-    // Marcador de progreso en la barra
     const marker = document.createElement('div');
     marker.id = 'profileProgressMarker';
     marker.className = "absolute top-0 bottom-0 w-1 bg-white shadow-[0_0_6px_#ffffff] z-10 transition-all duration-1000 ease-linear pointer-events-none";
@@ -394,7 +383,6 @@ export class UIManager {
     });
   }
 
-  // Dots de etapas
   buildDots(count) {
     const c = document.getElementById('stepDots');
     if (!c) return;
@@ -425,32 +413,121 @@ export class UIManager {
     }
   }
 
-  // Render del Pool de Rutinas (Limpio y directo)
-  updateMicrocycleBanner() {
-    // No-op: banner removido para evitar redundancia (KISS)
+  /**
+   * Tarjeta semanal con barras píldora L-D (inspirada en pantalla 1) + Hero de hoy
+   */
+  renderHeroTodayCard() {
+    const strip = document.getElementById('weeklyStripCard');
+    const weekOverview = trainingTracker.getWeekOverview();
+    const prog = trainingTracker.getCurrentProgress();
+
+    if (strip) {
+      const barsHtml = weekOverview.days.map(d => {
+        const shortL = d.shortName[0];
+        const hasWork = d.isCompleted;
+        const hPct = hasWork ? Math.max(38, Math.min(100, Math.round((d.totalDuration / 80) * 100))) : (d.isToday ? 35 : 55);
+        const barColor = hasWork ? '#FC5200' : (d.isToday ? 'rgba(252,82,0,0.35)' : '#E5E7EB');
+        const txtColor = d.isToday ? 'text-[#FC5200] font-black' : 'pc-subtle';
+        return `
+          <div style="display:flex; flex-direction:column; align-items:center; gap:4px;">
+            <div style="width:10px; height:38px; border-radius:9999px; background:#F3F4F6; display:flex; align-items:flex-end; overflow:hidden;">
+              <div style="width:100%; height:${hPct}%; background:${barColor}; border-radius:9999px;"></div>
+            </div>
+            <span class="text-[9px] font-bold ${txtColor}">${shortL}</span>
+          </div>
+        `;
+      }).join('');
+
+      strip.innerHTML = `
+        <div class="flex items-center justify-between gap-4">
+          <div class="min-w-0">
+            <div class="text-[10px] font-bold pc-muted uppercase tracking-wider">Esta Semana</div>
+            <div class="text-2xl font-black pc-text font-mono tabular-nums leading-tight mt-0.5">
+              ${weekOverview.totalMinutesThisWeek} <span class="text-xs font-bold pc-muted">min</span>
+            </div>
+            <div class="text-[11px] pc-emerald font-bold mt-0.5">
+              ${weekOverview.completedDaysCount} sesiones · Sem ${prog.currentWeek}/${prog.totalWeeks}
+            </div>
+          </div>
+          <div style="display:flex; align-items:flex-end; gap:6px; flex-shrink:0;">${barsHtml}</div>
+        </div>
+      `;
+    }
+
+    const container = document.getElementById('heroTodayCard');
+    if (!container) return;
+
+    const todayCycle = weekOverview.todayCycle;
+    const todayStr = formatDateISO(new Date());
+    const todayWorkouts = trainingTracker.getWorkoutsForDate(todayStr);
+    const doneToday = todayWorkouts.length > 0;
+
+    if (!todayCycle || todayCycle.isRest) {
+      container.innerHTML = `
+        <div class="pc-card rounded-2xl p-4">
+          <div class="flex items-center justify-between mb-1.5">
+            <span class="text-[10px] font-bold uppercase tracking-wider pc-muted">Semana ${prog.currentWeek} · ${prog.matchedPhase.name}</span>
+            <span class="text-[10px] font-bold px-2.5 py-0.5 rounded-full pc-tile pc-muted">Día 4 · Descanso</span>
+          </div>
+          <h2 class="text-lg font-black pc-text flex items-center gap-2">
+            <i class="ti ti-moon text-[#FC5200]"></i> Descanso Total
+          </h2>
+          <p class="text-xs pc-muted mt-0.5 mb-3">Asimilación muscular y descanso del sistema nervioso.</p>
+          <button type="button" onclick="window.painCaveApp.switchView('progress')" class="w-full py-3 rounded-full text-xs font-bold pc-btn-secondary transition-all">
+            Ver mi Progreso
+          </button>
+        </div>
+      `;
+      return;
+    }
+
+    const routine = ROUTINES_POOL.find(r => r.id === todayCycle.routineId) || ROUTINES_POOL[0];
+    const phaseId = prog.matchedPhase.id || 'fase1';
+    const steps = routine.levels[phaseId] || routine.levels.fase1;
+    const mins = Math.round(steps.reduce((a, s) => a + s.t, 0) / 60);
+    const miniSvg = generateMiniProfileSvg(steps, 120, 24);
+
+    container.innerHTML = `
+      <div class="pc-card rounded-2xl p-4">
+        <div class="flex items-center justify-between mb-1.5">
+          <span class="text-[10px] font-black uppercase tracking-wider text-[#FC5200] flex items-center gap-1">
+            <i class="ti ti-target"></i> Recomendado Hoy
+          </span>
+          ${doneToday
+            ? `<span class="text-[10px] font-bold px-2.5 py-0.5 rounded-full pc-badge-auto">✓ Completada</span>`
+            : `<span class="text-[10px] font-mono font-bold px-2.5 py-0.5 rounded-full pc-tile pc-text">${mins} min</span>`
+          }
+        </div>
+        <div class="flex items-center justify-between gap-3 mb-3">
+          <div class="min-w-0">
+            <h2 class="text-lg sm:text-xl font-black pc-text leading-tight truncate">${routine.title}</h2>
+            <p class="text-xs pc-muted mt-0.5 truncate">${routine.subtitle}</p>
+          </div>
+          ${miniSvg}
+        </div>
+        <button type="button" onclick="window.painCaveApp.openPreWorkoutModal('${routine.id}')" class="w-full py-3 rounded-full text-xs font-black bg-[#FC5200] hover:bg-[#E04800] text-white flex items-center justify-between px-5 shadow-md active:scale-95 transition-all">
+          <span class="flex items-center gap-2"><i class="ti ti-bike text-base"></i> ${doneToday ? 'Repetir Sesión' : 'Iniciar Sesión'}</span>
+          <i class="ti ti-chevron-right text-base"></i>
+        </button>
+      </div>
+    `;
   }
 
   renderRoutinesPool(selectedLevel = 'fase1', activeCategory = 'todos') {
     const container = document.getElementById('routinesPoolGrid');
     if (!container) return;
-
     container.innerHTML = '';
 
     const weekOverview = trainingTracker.getWeekOverview();
     const todayCycle = weekOverview.todayCycle;
     const tomorrowCycle = weekOverview.tomorrowCycle;
 
-    // Resaltar en píldoras de filtro el día actual del microciclo (Día 1 Calidad / Día 2 Fondo / Día 3 Fondo)
     const dotCalidad = document.getElementById('pillDotCalidad');
     const dotFondo = document.getElementById('pillDotFondo');
-    const dotRecuperacion = document.getElementById('pillDotRecuperacion');
     if (dotCalidad) dotCalidad.classList.toggle('hidden', todayCycle?.cycleDay !== 1);
     if (dotFondo) dotFondo.classList.toggle('hidden', todayCycle?.cycleDay !== 2 && todayCycle?.cycleDay !== 3);
-    if (dotRecuperacion) dotRecuperacion.classList.add('hidden');
 
-    const filtered = ROUTINES_POOL.filter(r => {
-      return activeCategory === 'todos' || r.category === activeCategory;
-    });
+    const filtered = ROUTINES_POOL.filter(r => activeCategory === 'todos' || r.category === activeCategory);
 
     filtered.forEach(routine => {
       const steps = routine.levels[selectedLevel] || routine.levels.fase1 || Object.values(routine.levels)[0];
@@ -463,66 +540,62 @@ export class UIManager {
 
       let badgeHtml = '';
       if (isTodayRoutine) {
-        badgeHtml = `<span class="text-[9px] uppercase font-bold text-[#FC5200] bg-[#FC5200]/15 px-1.5 py-0.5 rounded border border-[#FC5200]/30 flex items-center gap-1"><i class="ti ti-target"></i> Hoy</span>`;
+        badgeHtml = `<span class="text-[9px] uppercase font-bold pc-pill-orange-soft px-2 py-0.5 rounded-full">Hoy</span>`;
       } else if (isTomorrowRoutine) {
-        badgeHtml = `<span class="text-[9px] uppercase font-bold text-amber-400 bg-amber-500/15 px-1.5 py-0.5 rounded border border-amber-500/30 flex items-center gap-1"><i class="ti ti-clock"></i> Mañana</span>`;
+        badgeHtml = `<span class="text-[9px] uppercase font-bold pc-tile pc-amber px-2 py-0.5 rounded-full">Mañana</span>`;
       }
 
       const card = document.createElement('button');
-      card.className = `p-2.5 sm:p-3 rounded-xl border ${isTodayRoutine ? 'border-[#FC5200]/70 bg-[#1E1E1E] ring-1 ring-[#FC5200]/40' : (isTomorrowRoutine ? 'border-amber-500/50 bg-[#1E1E1E]' : 'border-[#2D2D2D] bg-[#1E1E1E]')} hover:border-[#FC5200]/50 hover:bg-[#252525] text-left transition-all active:scale-[0.98] group flex flex-col justify-between shadow-sm`;
+      card.className = `pc-card p-3.5 rounded-2xl text-left transition-all active:scale-[0.98] group flex flex-col justify-between`;
+      if (isTodayRoutine) card.style.borderColor = 'rgba(252, 82, 0, 0.55)';
       card.onclick = () => window.painCaveApp.openPreWorkoutModal(routine.id);
 
       card.innerHTML = `
         <div class="w-full">
           <div class="flex items-center justify-between mb-1">
-            <span class="text-xs sm:text-sm font-black text-white group-hover:text-[#FC5200] transition-colors truncate mr-1.5">
+            <span class="text-xs sm:text-sm font-black pc-text group-hover:text-[#FC5200] transition-colors truncate mr-1.5">
               ${routine.title}
             </span>
             <div class="flex items-center gap-1 shrink-0">
               ${badgeHtml}
-              <span class="text-[10px] sm:text-[11px] font-mono font-bold text-zinc-300 bg-[#252525] px-1.5 py-0.5 rounded border border-[#333333]">
+              <span class="text-[10px] font-mono font-bold pc-text pc-tile px-2 py-0.5 rounded-full">
                 ${minutes}m
               </span>
             </div>
           </div>
-          <div class="text-[11px] text-zinc-400 mb-2 truncate">
+          <div class="text-[11px] pc-muted mb-2.5 truncate">
             ${routine.subtitle}
           </div>
         </div>
-        <div class="w-full pt-1.5 border-t border-[#2D2D2D] flex items-center justify-between">
+        <div class="w-full pt-2 pc-border-t flex items-center justify-between">
           ${miniSvg}
           <span class="text-[#FC5200] text-xs font-bold flex items-center gap-0.5 group-hover:translate-x-0.5 transition-transform">
-            Iniciar <i class="ti ti-chevron-right text-xs"></i>
+            Abrir <i class="ti ti-chevron-right text-xs"></i>
           </span>
         </div>
       `;
       container.appendChild(card);
     });
 
-    // Tarjeta informativa de Día 4 (Descanso total) si estamos viendo ciclo completo o descanso
     if (activeCategory === 'todos' || activeCategory === 'descanso') {
       const isTodayRest = (todayCycle && todayCycle.isRest);
       const isTomorrowRest = (tomorrowCycle && tomorrowCycle.isRest);
 
-      let restBadge = '';
-      if (isTodayRest) {
-        restBadge = `<span class="text-[9px] uppercase font-bold text-[#FC5200] bg-[#FC5200]/15 px-1.5 py-0.5 rounded border border-[#FC5200]/30">Hoy</span>`;
-      } else if (isTomorrowRest) {
-        restBadge = `<span class="text-[9px] uppercase font-bold text-amber-400 bg-amber-500/15 px-1.5 py-0.5 rounded border border-amber-500/30">Mañana</span>`;
-      } else {
-        restBadge = `<span class="text-[9px] uppercase font-mono font-bold text-zinc-400 bg-[#252525] px-1.5 py-0.5 rounded border border-[#333333]">Relax</span>`;
-      }
+      let restBadge = `<span class="text-[9px] uppercase font-mono font-bold pc-muted pc-tile px-2 py-0.5 rounded-full">Relax</span>`;
+      if (isTodayRest) restBadge = `<span class="text-[9px] uppercase font-bold pc-pill-orange-soft px-2 py-0.5 rounded-full">Hoy</span>`;
+      else if (isTomorrowRest) restBadge = `<span class="text-[9px] uppercase font-bold pc-tile pc-amber px-2 py-0.5 rounded-full">Mañana</span>`;
 
       const restCard = document.createElement('div');
-      restCard.className = `p-2.5 sm:p-3 rounded-xl border ${isTodayRest ? 'border-[#FC5200]/70 bg-[#1E1E1E] ring-1 ring-[#FC5200]/40' : 'border-[#2D2D2D] bg-[#1E1E1E]'} text-left flex flex-col justify-between opacity-85 shadow-sm`;
+      restCard.className = `pc-card p-3.5 rounded-2xl text-left flex flex-col justify-between opacity-85`;
+      if (isTodayRest) restCard.style.borderColor = 'rgba(252, 82, 0, 0.55)';
       restCard.innerHTML = `
         <div class="flex items-center justify-between mb-1">
-          <span class="text-xs sm:text-sm font-black text-zinc-300 flex items-center gap-1.5">
+          <span class="text-xs sm:text-sm font-black pc-text flex items-center gap-1.5">
             <i class="ti ti-moon text-[#FC5200]"></i> Día 4 · Descanso Total
           </span>
           ${restBadge}
         </div>
-        <div class="text-[11px] text-zinc-400">
+        <div class="text-[11px] pc-muted">
           Asimilación y descanso muscular completo.
         </div>
       `;
@@ -530,9 +603,7 @@ export class UIManager {
     }
   }
 
-  // Render del Modal de Resumen al terminar entrenamiento
   showWorkoutSummaryModal(summaryData) {
-    this.lastCompletedSessionData = summaryData;
     const { sessionTitle, totalSeconds, hrStats, statsRecorded } = summaryData;
 
     document.getElementById('summarySessionTitle').textContent = sessionTitle;
@@ -540,39 +611,26 @@ export class UIManager {
     document.getElementById('summaryXp').textContent = `+${statsRecorded ? statsRecorded.earnedXP : 0} XP`;
 
     const avgEl = document.getElementById('summaryAvgHr');
-    const maxEl = document.getElementById('summaryMaxHr');
+    const compEl = document.getElementById('summaryCompliance');
     if (hrStats && hrStats.avg) {
       avgEl.textContent = `${hrStats.avg} BPM`;
-      maxEl.textContent = `${hrStats.max} BPM`;
+      compEl.textContent = typeof hrStats.targetCompliancePct === 'number' ? `${hrStats.targetCompliancePct}%` : `Máx ${hrStats.max}`;
     } else {
       avgEl.textContent = '—';
-      maxEl.textContent = '—';
+      compEl.textContent = 'Sin BLE';
     }
 
     this.updateMiniRank();
     this.openModal('summaryModal');
   }
 
-  downloadCurrentSessionTCX() {
-    if (!this.lastCompletedSessionData) return;
-    const { sessionTitle, startTime, totalSeconds, steps, samples } = this.lastCompletedSessionData;
-    exportToTCX({
-      title: sessionTitle,
-      startTime: startTime || Date.now(),
-      totalSeconds,
-      steps,
-      heartRateSamples: samples || []
-    });
-  }
-
-  // Modales
   openModal(id) {
     const overlay = document.getElementById('modalOverlay');
     if (overlay) {
       overlay.classList.remove('hidden');
       overlay.classList.add('flex');
     }
-    ['preWorkoutModal', 'resumeModal', 'customModal', 'statsModal', 'exitModal', 'summaryModal'].forEach(m => {
+    ['preWorkoutModal', 'resumeModal', 'customModal', 'exitModal', 'summaryModal'].forEach(m => {
       const el = document.getElementById(m);
       if (el) el.classList.add('hidden');
     });
@@ -583,105 +641,46 @@ export class UIManager {
   closeModals() {
     const overlay = document.getElementById('modalOverlay');
     if (overlay) {
-      overlay.classList.remove('flex');
       overlay.classList.add('hidden');
+      overlay.classList.remove('flex');
     }
+    ['preWorkoutModal', 'resumeModal', 'customModal', 'exitModal', 'summaryModal'].forEach(m => {
+      const el = document.getElementById(m);
+      if (el) el.classList.add('hidden');
+    });
   }
 
-  // ==============================================================================
-  // INDICADOR DE SEGUIMIENTO EN CABECERA
-  // ==============================================================================
-
-  updateTrackingHeader() {
-    const pill = document.getElementById('headerTrackerPill');
-    if (pill) {
-      const prog = trainingTracker.getCurrentProgress();
-      pill.textContent = `${prog.currentWeek}`;
-      const btn = document.getElementById('btnHeaderTracker');
-      if (btn) {
-        btn.title = `Semana ${prog.currentWeek} de ${prog.totalWeeks} · ${prog.matchedPhase.name}`;
-      }
-    }
-  }
-
-  renderTrainingTrackerWidget() {
-    this.updateTrackingHeader();
-  }
-
-  // ==============================================================================
-  // MODAL DE SEGUIMIENTO Y ESTADÍSTICAS
-  // ==============================================================================
-
-  showStatsModal(initialTab = 'tracking') {
-    this.activeStatsTab = initialTab;
-    this.openModal('statsModal');
-    this.switchStatsTab(initialTab);
-  }
-
-  switchStatsTab(tabName) {
-    this.activeStatsTab = tabName;
-    const trackingBtn = document.getElementById('modalTabTrackingBtn');
-    const profileBtn = document.getElementById('modalTabProfileBtn');
-    const trackingContent = document.getElementById('modalTabTrackingContent');
-    const profileContent = document.getElementById('modalTabProfileContent');
-
-    if (tabName === 'tracking') {
-      if (trackingBtn) {
-        trackingBtn.className = 'flex-1 py-1.5 rounded-lg text-xs font-bold transition-all bg-[#FC5200] text-white shadow-sm flex items-center justify-center gap-1.5';
-      }
-      if (profileBtn) {
-        profileBtn.className = 'flex-1 py-1.5 rounded-lg text-xs font-bold transition-all text-zinc-400 hover:text-white flex items-center justify-center gap-1.5';
-      }
-      if (trackingContent) trackingContent.classList.remove('hidden');
-      if (profileContent) profileContent.classList.add('hidden');
-      this.renderTrackingTab(this.selectedCalendarDate);
-    } else {
-      if (profileBtn) {
-        profileBtn.className = 'flex-1 py-1.5 rounded-lg text-xs font-bold transition-all bg-[#FC5200] text-white shadow-sm flex items-center justify-center gap-1.5';
-      }
-      if (trackingBtn) {
-        trackingBtn.className = 'flex-1 py-1.5 rounded-lg text-xs font-bold transition-all text-zinc-400 hover:text-white flex items-center justify-center gap-1.5';
-      }
-      if (profileContent) profileContent.classList.remove('hidden');
-      if (trackingContent) trackingContent.classList.add('hidden');
-      this.renderProfileTab();
-    }
-  }
-
-  renderTrackingTab(selectedDate = null) {
+  /**
+   * VISTA PROGRESO (Reemplaza el antiguo modal limitado)
+   */
+  renderProgressView(selectedDate = null) {
     const prog = trainingTracker.getCurrentProgress();
     const weekOverview = trainingTracker.getWeekOverview();
+    const adherence = trainingTracker.getCycleAdherence(28);
+    const stats = gamification.getStats();
 
-    // 1. Resumen compacto del plan
-    const phaseName = document.getElementById('modalTrackPhaseName');
-    if (phaseName) phaseName.textContent = `${prog.matchedPhase.name} (${prog.matchedPhase.subtitle})`;
+    const weekTitle = document.getElementById('progWeekTitle');
+    if (weekTitle) weekTitle.textContent = `Semana ${prog.currentWeek} / ${prog.totalWeeks} · ${prog.matchedPhase.name}`;
 
-    const phaseSub = document.getElementById('modalTrackPhaseSub');
-    if (phaseSub) phaseSub.textContent = `Semana ${prog.weekInPhase} de ${prog.totalWeeksInPhase} · Semanas ${prog.matchedPhase.startWeek}-${prog.matchedPhase.endWeek}`;
+    const phaseSub = document.getElementById('progPhaseSub');
+    if (phaseSub) {
+      const st = stats.streak || 0;
+      phaseSub.textContent = `${prog.matchedPhase.subtitle} · Racha: ${st} ${st === 1 ? 'sem.' : 'sem.'}`;
+    }
 
-    const totalWeeksTitle = document.getElementById('modalTrackTotalWeeksTitle');
-    if (totalWeeksTitle) totalWeeksTitle.textContent = `Semana ${prog.currentWeek} de ${prog.totalWeeks}`;
-
-    const weekSelect = document.getElementById('modalTrackWeekSelect');
-    if (weekSelect) weekSelect.value = String(prog.currentWeek);
-
-    const overallPct = document.getElementById('modalTrackOverallPct');
-    if (overallPct) overallPct.textContent = `${prog.overallProgressPct}%`;
-
-    const overallBar = document.getElementById('modalTrackOverallBar');
+    const overallBar = document.getElementById('progOverallBar');
     if (overallBar) overallBar.style.width = `${prog.overallProgressPct}%`;
 
-    const thisWeekDays = document.getElementById('modalTrackThisWeekDays');
+    const thisWeekDays = document.getElementById('progThisWeekDays');
     if (thisWeekDays) thisWeekDays.textContent = `${weekOverview.completedDaysCount} Sesiones`;
 
-    const thisWeekMinutes = document.getElementById('modalTrackThisWeekMinutes');
+    const thisWeekMinutes = document.getElementById('progThisWeekMinutes');
     if (thisWeekMinutes) thisWeekMinutes.textContent = `${weekOverview.totalMinutesThisWeek} min`;
 
-    const totalHistoryBadge = document.getElementById('modalTrackTotalHistoryBadge');
-    if (totalHistoryBadge) totalHistoryBadge.textContent = `${prog.totalWorkouts} sesiones`;
+    const adherenceEl = document.getElementById('progAdherencePct');
+    if (adherenceEl) adherenceEl.textContent = `${adherence.pct}% (${adherence.completedActive}/${adherence.expectedActive})`;
 
-    // 2. Píldoras del Ciclo Rotativo (4 Días)
-    const cycleContainer = document.getElementById('modalCyclePillsContainer');
+    const cycleContainer = document.getElementById('cyclePillsContainer');
     if (cycleContainer) {
       cycleContainer.innerHTML = '';
       const todayCycleDay = weekOverview.todayCycle?.cycleDay || 1;
@@ -691,28 +690,26 @@ export class UIManager {
         const isToday = (d.cycleDay === todayCycleDay);
         const isTomorrow = (d.cycleDay === tomorrowCycleDay);
 
-        let borderClass = 'border-[#333333] bg-[#1E1E1E]';
+        let extraStyle = '';
         let badgeHtml = '';
         if (isToday) {
-          borderClass = 'border-[#FC5200]/70 bg-[#FC5200]/10 ring-1 ring-[#FC5200]/40';
-          badgeHtml = `<span class="text-[8px] font-black uppercase text-[#FC5200] bg-[#FC5200]/20 px-1 rounded">Hoy</span>`;
+          extraStyle = 'background:#FFF1EB; border-color:rgba(252,82,0,0.5);';
+          badgeHtml = `<span class="text-[8px] font-black uppercase text-[#FC5200] px-1.5 py-0.5 rounded-full" style="background:#FFFFFF;">Hoy</span>`;
         } else if (isTomorrow) {
-          borderClass = 'border-amber-500/50 bg-amber-500/10';
-          badgeHtml = `<span class="text-[8px] font-black uppercase text-amber-400 bg-amber-500/20 px-1 rounded">Mañana</span>`;
+          badgeHtml = `<span class="text-[8px] font-black uppercase pc-amber">Mañana</span>`;
         }
 
         const pill = document.createElement('button');
         pill.type = 'button';
-        pill.className = `p-2 rounded-lg border ${borderClass} hover:border-zinc-500 transition-all text-left flex flex-col justify-between cursor-pointer active:scale-95`;
-        pill.title = 'Toca para alinear este día como HOY en el ciclo';
+        pill.className = `p-2.5 rounded-xl pc-tile transition-all text-left flex flex-col justify-between cursor-pointer active:scale-95`;
+        if (extraStyle) pill.setAttribute('style', extraStyle);
         pill.onclick = () => window.painCaveApp.alignCycleDay(d.cycleDay);
-
         pill.innerHTML = `
           <div class="flex items-center justify-between mb-1">
-            <span class="text-[9px] font-bold text-zinc-400 uppercase font-mono">Día ${d.cycleDay}</span>
+            <span class="text-[9px] font-bold pc-muted uppercase font-mono">Día ${d.cycleDay}</span>
             ${badgeHtml}
           </div>
-          <div class="text-[11px] font-bold ${isToday ? 'text-white' : 'text-zinc-300'} truncate">
+          <div class="text-[11px] font-bold pc-text truncate">
             ${d.shortName.replace(/Día \d+: /, '')}
           </div>
         `;
@@ -720,21 +717,165 @@ export class UIManager {
       });
     }
 
-    // 3. Calendario y detalle del día seleccionado
+    this.renderWeeklyVolumeChart();
+    this.renderZoneDistribution();
+    this.renderEfficiencyTrend();
+
     const dateToSelect = selectedDate || this.selectedCalendarDate || formatDateISO(new Date());
     this.renderCalendar(dateToSelect);
     this.renderDayDetail(dateToSelect);
   }
 
-  renderProfileTab() {
+  renderWeeklyVolumeChart() {
+    const container = document.getElementById('weeklyVolumeChart');
+    if (!container) return;
+
+    const data = trainingTracker.getWeeklyVolumeHistory(8);
+    const maxMin = Math.max(60, ...data.map(d => d.totalMinutes));
+
+    const svgW = 320;
+    const svgH = 110;
+    const barW = 24;
+    const gap = (svgW - data.length * barW) / (data.length + 1);
+
+    let bars = '';
+    data.forEach((w, idx) => {
+      const x = gap + idx * (barW + gap);
+      const totalH = Math.round((w.totalMinutes / maxMin) * 72);
+      const fondoH = w.totalMinutes > 0 ? Math.round((w.fondoMinutes / w.totalMinutes) * totalH) : 0;
+      const calidadH = totalH - fondoH;
+
+      const yFondo = 82 - fondoH;
+      const yCalidad = yFondo - calidadH;
+
+      if (w.totalMinutes === 0) {
+        bars += `<rect x="${x.toFixed(1)}" y="74" width="${barW}" height="8" rx="4" fill="#E5E7EB" />`;
+      } else {
+        if (fondoH > 0) {
+          bars += `<rect x="${x.toFixed(1)}" y="${yFondo}" width="${barW}" height="${fondoH}" rx="4" fill="#10B981" />`;
+        }
+        if (calidadH > 0) {
+          bars += `<rect x="${x.toFixed(1)}" y="${yCalidad}" width="${barW}" height="${calidadH}" rx="4" fill="#FC5200" />`;
+        }
+        bars += `<text x="${(x + barW / 2).toFixed(1)}" y="${Math.max(10, yCalidad - 4)}" text-anchor="middle" fill="#374151" font-size="9" font-weight="bold" font-family="monospace">${w.totalMinutes}m</text>`;
+      }
+
+      bars += `<text x="${(x + barW / 2).toFixed(1)}" y="99" text-anchor="middle" fill="${idx === data.length - 1 ? '#FC5200' : '#9CA3AF'}" font-size="9" font-weight="${idx === data.length - 1 ? 'bold' : 'normal'}">${w.label}</text>`;
+    });
+
+    container.innerHTML = `
+      <svg viewBox="0 0 ${svgW} ${svgH}" class="w-full h-28 overflow-visible">
+        <line x1="0" y1="82" x2="${svgW}" y2="82" stroke="#E5E7EB" stroke-width="1" />
+        ${bars}
+      </svg>
+    `;
+  }
+
+  renderZoneDistribution() {
+    const container = document.getElementById('zoneDistContainer');
+    const badge = document.getElementById('zoneComplianceBadge');
+    if (!container) return;
+
+    const { totals, totalSeconds, avgCompliancePct } = trainingTracker.getZoneDistributionStats(30);
+    if (badge) {
+      badge.textContent = avgCompliancePct !== null ? `${avgCompliancePct}% en zona obj.` : '';
+    }
+
+    if (totalSeconds === 0) {
+      container.innerHTML = `<p class="text-[11px] pc-muted py-2">Conecta tu pulsómetro BLE en tus sesiones para ver tu distribución real por zonas.</p>`;
+      return;
+    }
+
+    const order = ['1', '2', '3', 'SS', '4', '5'];
+    const barSegments = order.map(z => {
+      const sec = totals[z] || 0;
+      if (sec === 0) return '';
+      const pct = (sec / totalSeconds) * 100;
+      return `<div style="width:${pct.toFixed(1)}%; background:${ZONE_COLORS[z]};" title="${ZONE_LABELS[z]}: ${Math.round(pct)}%"></div>`;
+    }).join('');
+
+    const rows = order.filter(z => (totals[z] || 0) > 0).map(z => {
+      const sec = totals[z];
+      const pct = Math.round((sec / totalSeconds) * 100);
+      const mins = Math.round(sec / 60);
+      return `
+        <div class="flex items-center justify-between text-[11px]">
+          <span class="flex items-center gap-1.5 pc-text">
+            <span class="w-2 h-2 rounded-full inline-block" style="background:${ZONE_COLORS[z]}"></span>
+            ${ZONE_LABELS[z]}
+          </span>
+          <span class="font-mono pc-muted"><strong class="pc-text">${mins}m</strong> · ${pct}%</span>
+        </div>
+      `;
+    }).join('');
+
+    container.innerHTML = `
+      <div class="h-3 w-full pc-track-bg rounded-full overflow-hidden flex">${barSegments}</div>
+      <div class="grid grid-cols-2 gap-x-3 gap-y-1 pt-1">${rows}</div>
+    `;
+  }
+
+  renderEfficiencyTrend() {
+    const container = document.getElementById('efficiencyTrendContainer');
+    if (!container) return;
+
+    const trend = trainingTracker.getEfficiencyTrend();
+
+    const renderRow = (label, data, targetInfo) => {
+      if (!data.latestAvg) {
+        return `
+          <div class="p-2.5 rounded-xl pc-tile flex items-center justify-between">
+            <div>
+              <div class="text-xs font-bold pc-text">${label}</div>
+              <div class="text-[10px] pc-muted">${targetInfo}</div>
+            </div>
+            <span class="text-xs font-mono pc-subtle">Sin datos BLE</span>
+          </div>
+        `;
+      }
+      let deltaHtml = `<span class="text-[10px] font-mono pc-muted">${data.count} ses.</span>`;
+      if (data.delta !== null) {
+        const improved = data.delta <= 0;
+        const sign = data.delta > 0 ? '+' : '';
+        deltaHtml = `<span class="text-[10px] font-mono font-bold ${improved ? 'pc-emerald' : 'pc-amber'}">${sign}${data.delta} BPM vs prev.</span>`;
+      }
+      return `
+        <div class="p-2.5 rounded-xl pc-tile flex items-center justify-between">
+          <div>
+            <div class="text-xs font-bold pc-text">${label}</div>
+            <div class="text-[10px] pc-muted">${targetInfo}</div>
+          </div>
+          <div class="text-right">
+            <div class="text-sm font-black font-mono pc-text">${data.latestAvg} BPM</div>
+            ${deltaHtml}
+          </div>
+        </div>
+      `;
+    };
+
+    container.innerHTML = `
+      ${renderRow('Fondo Aeróbico (Z2)', trend.z2, 'Objetivo 113-140 BPM')}
+      ${renderRow('Sweet Spot (SS)', trend.ss, 'Objetivo 157-166 BPM')}
+    `;
+  }
+
+  /**
+   * VISTA PERFIL, LOGROS Y AJUSTES
+   */
+  renderProfileView() {
     try {
       const stats = gamification.getStats() || {};
+      const prog = trainingTracker.getCurrentProgress();
+
       const streakEl = document.getElementById('statStreak');
       if (streakEl) streakEl.textContent = stats.streak || 0;
 
       const totalMins = stats.totalMinutes || 0;
       const totalTimeEl = document.getElementById('statTotalTime');
       if (totalTimeEl) totalTimeEl.textContent = `${Math.floor(totalMins / 60)}h ${totalMins % 60}m`;
+
+      const totalSesEl = document.getElementById('statTotalSessions');
+      if (totalSesEl) totalSesEl.textContent = (stats.workouts || []).length;
 
       const rank = gamification.calculateRank(stats.totalXP || 0);
       const rankTitleEl = document.getElementById('rankTitle');
@@ -749,6 +890,8 @@ export class UIManager {
       const progressBar = document.getElementById('rankProgressBar');
       if (progressBar) progressBar.style.width = `${rank.progress}%`;
 
+      this.renderAchievements(prog.currentWeek);
+
       const hr = gamification.getMaxHR();
       const maxHrInput = document.getElementById('maxHrInput');
       if (maxHrInput) maxHrInput.value = hr;
@@ -756,8 +899,28 @@ export class UIManager {
       this.updateProfileZonesDisplay(hr);
       this.populateVoiceSelect();
     } catch (err) {
-      console.error('Error rendering profile tab:', err);
+      console.error('Error rendering profile view:', err);
     }
+  }
+
+  renderAchievements(currentWeek) {
+    const grid = document.getElementById('achievementsGrid');
+    const badge = document.getElementById('achievementsCountBadge');
+    if (!grid) return;
+
+    const list = gamification.getAchievements(currentWeek);
+    const unlockedCount = list.filter(a => a.unlocked).length;
+    if (badge) badge.textContent = `${unlockedCount} / ${list.length}`;
+
+    grid.innerHTML = list.map(a => `
+      <div class="p-2.5 rounded-xl pc-tile flex flex-col items-center text-center ${a.unlocked ? '' : 'opacity-50'}" style="${a.unlocked ? 'background:#FFF1EB; border-color:rgba(252,82,0,0.3);' : ''}">
+        <div class="w-8 h-8 rounded-full flex items-center justify-center mb-1.5" style="background:${a.unlocked ? 'rgba(252,82,0,0.16)' : '#E5E7EB'};">
+          <i class="ti ${a.icon} text-base ${a.unlocked ? 'text-[#FC5200]' : 'pc-muted'}"></i>
+        </div>
+        <div class="text-[11px] font-bold pc-text leading-tight">${a.title}</div>
+        <div class="text-[9px] pc-muted mt-0.5 leading-tight">${a.desc}</div>
+      </div>
+    `).join('');
   }
 
   updateProfileZonesDisplay(maxHr = null) {
@@ -765,12 +928,12 @@ export class UIManager {
     const container = document.getElementById('profileZonesGrid');
     if (!container) return;
     container.innerHTML = `
-      <div class="text-zinc-300">Z1 (&lt; 60%): &lt; ${Math.round(hr * 0.60)} BPM</div>
-      <div class="text-emerald-400">Z2 (60-74%): ${Math.round(hr * 0.60)}-${Math.round(hr * 0.74)} BPM</div>
-      <div class="text-yellow-400">Z3 (75-85%): ${Math.round(hr * 0.75)}-${Math.round(hr * 0.85)} BPM</div>
-      <div class="text-[#FC5200] font-bold">SS (83-88%): ${Math.round(hr * 0.83)}-${Math.round(hr * 0.88)} BPM</div>
-      <div class="text-orange-400">Z4 (85-94%): ${Math.round(hr * 0.85)}-${Math.round(hr * 0.94)} BPM</div>
-      <div class="text-rose-400 font-bold">Z5 (94-100%): ${Math.round(hr * 0.94)}-${hr} BPM</div>
+      <div class="pc-muted">Z1 (&lt; 60%): ${getZoneBpmRange(1, hr)} BPM</div>
+      <div class="pc-emerald font-bold">Z2 (60-74%): ${getZoneBpmRange(2, hr)} BPM</div>
+      <div class="pc-amber">Z3 (75-85%): ${getZoneBpmRange(3, hr)} BPM</div>
+      <div class="text-[#FC5200] font-bold">SS (83-88%): ${getZoneBpmRange('SS', hr)} BPM</div>
+      <div class="pc-amber font-bold">Z4 (85-94%): ${getZoneBpmRange(4, hr)} BPM</div>
+      <div class="pc-rose font-bold">Z5 (94-100%): ${getZoneBpmRange(5, hr)} BPM</div>
     `;
   }
 
@@ -793,9 +956,7 @@ export class UIManager {
   }
 
   changeCalendarMonth(offset) {
-    if (!this.calendarViewDate) {
-      this.calendarViewDate = new Date();
-    }
+    if (!this.calendarViewDate) this.calendarViewDate = new Date();
     this.calendarViewDate.setDate(1);
     this.calendarViewDate.setMonth(this.calendarViewDate.getMonth() + offset);
     this.renderCalendar(this.selectedCalendarDate);
@@ -805,7 +966,7 @@ export class UIManager {
     this.selectedCalendarDate = dateStr;
     const parts = dateStr.split('-');
     if (parts.length === 3) {
-      this.calendarViewDate = new Date(parseInt(parts[0]), parseInt(parts[1]) - 1, 1);
+      this.calendarViewDate = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, 1);
     }
     this.renderCalendar(dateStr);
     this.renderDayDetail(dateStr);
@@ -815,7 +976,7 @@ export class UIManager {
     const stats = gamification.getStats();
     const cal = document.getElementById('calendarGrid');
     if (!cal) return;
-    cal.innerHTML = '';
+
     const now = new Date();
     const viewDate = this.calendarViewDate || now;
     const m = viewDate.getMonth();
@@ -828,13 +989,13 @@ export class UIManager {
       ][m] + ' ' + y;
     }
 
+    const cells = [];
     let fDay = new Date(y, m, 1).getDay() - 1;
     if (fDay === -1) fDay = 6;
     for (let i = 0; i < fDay; i++) {
-      cal.innerHTML += `<div class="p-1 rounded bg-[#181818] h-9 sm:h-10 border border-transparent"></div>`;
+      cells.push(`<div class="h-9"></div>`);
     }
 
-    const clr = { 'fase1': 'text-cyan-400', 'fase2': 'text-amber-400', 'fase3': 'text-rose-400', 'principiante': 'text-emerald-400', 'amateur': 'text-[#FC5200]', 'elite': 'text-orange-500', 'pro': 'text-rose-500' };
     const totalDays = new Date(y, m + 1, 0).getDate();
 
     for (let d = 1; d <= totalDays; d++) {
@@ -842,28 +1003,26 @@ export class UIManager {
       const ws = stats.workouts.filter(w => w.date === ds);
       const isSelected = (selectedDateStr === ds);
       const isToday = (now.getDate() === d && now.getMonth() === m && now.getFullYear() === y);
+      const hasWorkout = ws.length > 0;
 
-      let iconHtml = '';
-      if (ws.length > 0) {
-        const mainPhase = ws[0].phaseId || ws[0].level || 'fase1';
-        const color = clr[mainPhase] || 'text-[#FC5200]';
-        iconHtml = `<i class="ti ti-flame text-sm ${color} mt-0.5 leading-none"></i>`;
-      }
-
-      let borderClasses = 'border-[#2D2D2D] bg-[#1E1E1E]';
-      if (isSelected) {
-        borderClasses = 'border-[#FC5200] bg-[#FC5200]/20 ring-1 ring-[#FC5200] shadow-md';
+      let dotStyle = 'background:#F3F4F6; color:#6B7280;';
+      if (hasWorkout) {
+        dotStyle = 'background:#FC5200; color:#FFFFFF; box-shadow:0 0 0 3px #FFF1EB;';
       } else if (isToday) {
-        borderClasses = 'border-zinc-500 bg-[#252525]';
+        dotStyle = 'background:#FFF1EB; color:#FC5200; border:1px solid #FC5200;';
+      }
+      if (isSelected) {
+        dotStyle += ' box-shadow:0 0 0 2px #111827;';
       }
 
-      cal.innerHTML += `
-        <button type="button" onclick="window.painCaveApp.selectCalendarDate('${ds}')" class="flex flex-col items-center justify-center p-1 rounded h-9 sm:h-10 border ${borderClasses} hover:border-[#FC5200]/50 transition-all cursor-pointer">
-          <span class="text-[9px] sm:text-[10px] ${isSelected ? 'text-white font-black' : (isToday ? 'text-[#FC5200] font-bold' : 'text-zinc-400')} leading-none">${d}</span>
-          ${iconHtml}
+      cells.push(`
+        <button type="button" onclick="window.painCaveApp.selectCalendarDate('${ds}')" class="flex items-center justify-center h-9 cursor-pointer">
+          <span class="w-7 h-7 rounded-full flex items-center justify-center text-[11px] font-bold transition-all" style="${dotStyle}">${d}</span>
         </button>
-      `;
+      `);
     }
+
+    cal.innerHTML = cells.join('');
   }
 
   renderDayDetail(dateStr) {
@@ -880,14 +1039,14 @@ export class UIManager {
       const isRest = cycleDay.isRest;
 
       box.innerHTML = `
-        <div class="flex items-center justify-between text-zinc-400">
+        <div class="flex items-center justify-between pc-muted">
           <div>
-            <span class="font-bold text-white">${dayName}, ${dateStr}</span>
-            <span class="block text-[11px] ${isRest ? 'text-zinc-400' : 'text-[#FC5200] font-semibold'} mt-0.5">
-              ${isRest ? '🛌 Programado: Descanso Total (Asimilación)' : `🚴 Programado: ${cycleDay.name}`}
+            <span class="font-bold pc-text">${dayName}, ${dateStr}</span>
+            <span class="block text-[11px] ${isRest ? 'pc-muted' : 'text-[#FC5200] font-semibold'} mt-0.5">
+              ${isRest ? '🛌 Programado: Descanso Total' : `🚴 Programado: ${cycleDay.name}`}
             </span>
           </div>
-          <span class="text-[10px] uppercase font-mono px-2 py-0.5 bg-[#252525] rounded border border-[#333333] ${isRest ? 'text-zinc-400' : 'text-[#FC5200] font-bold'}">
+          <span class="text-[10px] uppercase font-mono px-2.5 py-0.5 rounded-full pc-card ${isRest ? 'pc-muted' : 'text-[#FC5200] font-bold'}">
             ${cycleDay.shortName}
           </span>
         </div>
@@ -895,46 +1054,43 @@ export class UIManager {
       return;
     }
 
-    let itemsHtml = '';
-    workouts.forEach(w => {
+    const itemsHtml = workouts.map(w => {
       const phaseBadge = w.phaseName || (w.phaseId ? w.phaseId.toUpperCase() : (w.level || 'Fase 1'));
-      const hrText = w.avgBpm ? ` · <i class="ti ti-heart text-rose-400"></i> ${w.avgBpm} BPM prom` : '';
+      const hrText = w.avgBpm ? ` · ❤️ ${w.avgBpm} BPM` : '';
+      const compText = typeof w.targetCompliancePct === 'number' ? ` · <span class="pc-emerald font-bold">${w.targetCompliancePct}% en zona</span>` : '';
       const xpText = w.earnedXP ? `<span class="text-[#FC5200] font-bold font-mono">+${w.earnedXP} XP</span>` : '';
 
-      itemsHtml += `
-        <div class="p-2 rounded bg-[#181818] border border-[#2D2D2D] last:mb-0 mb-1.5">
+      return `
+        <div class="p-2.5 rounded-xl pc-card last:mb-0 mb-1.5">
           <div class="flex items-center justify-between mb-1">
-            <span class="font-bold text-white text-xs truncate mr-2">${w.session || 'Sesión de Ciclismo'}</span>
-            <span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-[#FC5200]/15 text-[#FC5200] border border-[#FC5200]/30 shrink-0">${phaseBadge}</span>
+            <span class="font-bold pc-text text-xs truncate mr-2">${w.session || 'Sesión de Ciclismo'}</span>
+            <span class="px-2 py-0.5 rounded-full text-[9px] font-bold pc-pill-orange-soft shrink-0">${phaseBadge}</span>
           </div>
-          <div class="flex items-center justify-between text-[11px] text-zinc-400 font-mono">
-            <span>⏱️ ${w.durationMinutes || 0} min${hrText}</span>
+          <div class="flex items-center justify-between text-[11px] pc-muted font-mono">
+            <span>⏱️ ${w.durationMinutes || 0} min${hrText}${compText}</span>
             ${xpText}
           </div>
         </div>
       `;
-    });
+    }).join('');
 
     box.innerHTML = `
       <div class="mb-1.5 flex items-center justify-between">
-        <span class="font-bold text-white text-xs flex items-center gap-1.5">
+        <span class="font-bold pc-text text-xs flex items-center gap-1.5">
           <i class="ti ti-calendar text-[#FC5200]"></i> ${dayName}, ${dateStr}
         </span>
-        <span class="text-[10px] font-bold text-emerald-400 bg-emerald-950/80 px-2 py-0.5 rounded border border-emerald-600/40">
-          ${workouts.length} ${workouts.length === 1 ? 'Sesión completada' : 'Sesiones completadas'}
+        <span class="text-[10px] font-bold pc-badge-auto px-2 py-0.5 rounded-full">
+          ${workouts.length} ${workouts.length === 1 ? 'Sesión' : 'Sesiones'}
         </span>
       </div>
       <div class="space-y-1">${itemsHtml}</div>
     `;
   }
 
-  renderWorkoutHistory() {
-    // Lista de historial eliminada para simplificar UX; el calendario navegable muestra el detalle con 1 toque.
-  }
-
   resetDisplay() {
     this.currentStep = null;
-    document.getElementById('sessionLabel').textContent = 'PAIN CAVE';
+    const titles = { train: 'Entrenar', progress: 'Progreso', profile: 'Perfil' };
+    document.getElementById('sessionLabel').textContent = titles[this.activeView] || 'Entrenar';
     document.getElementById('timerDisplay').textContent = '00:00';
     document.getElementById('globalTime').textContent = '00:00 / 00:00';
     document.getElementById('globalProgress').style.width = '0%';
@@ -946,9 +1102,12 @@ export class UIManager {
     if (pauseBadge) pauseBadge.classList.add('hidden');
 
     const bpmDeltaIcon = document.getElementById('bpmDeltaIcon');
-    if (bpmDeltaIcon) bpmDeltaIcon.textContent = '';
+    if (bpmDeltaIcon) {
+      bpmDeltaIcon.textContent = '';
+      bpmDeltaIcon.classList.add('hidden');
+    }
     const bpmLabel = document.getElementById('bpmLabel');
-    if (bpmLabel) bpmLabel.textContent = 'Pulsómetro BLE';
+    if (bpmLabel) bpmLabel.textContent = 'Conectar';
 
     document.getElementById('cadenceVal').textContent = '—';
     document.getElementById('cadenceUnit').textContent = 'RPM';

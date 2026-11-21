@@ -1,17 +1,21 @@
 /**
- * Gestor y Tracker de Progresión de Planes de Entrenamiento
- * Soporta fases configurables, microciclos semanales y seguimiento temporal.
+ * Gestor, Tracker Automático y Analítica de Progresión del Plan
+ * Soporta fases configurables, avance semanal automático, microciclo 4D y métricas BLE.
  */
 
 import { gamification } from './gamification.js';
+import { formatLocalDateISO } from './constants.js';
 
 export const DEFAULT_PLAN_CONFIG = {
   id: 'plan_spinning_rotativo_4d',
+  schemaVersion: 2,
   name: 'Plan Rotativo 4D Spinning (SS -> Z2 -> Z2 -> OFF)',
   startDate: null,
+  weekAnchorDate: null,
+  weekAnchorNumber: 1,
   cycleAnchorDate: '2026-10-29',
   cycleAnchorDay: 1,
-  currentWeek: 1, // Iniciar por defecto en semana 1
+  currentWeek: 1,
   currentPhaseId: 'fase1',
   cycleNumber: 1,
   phases: [
@@ -50,7 +54,7 @@ export const ROTATING_CYCLE_DAYS = [
     name: 'Día 1 · Sweet Spot (3x10m)',
     shortName: 'Día 1: Sweet Spot',
     category: 'calidad',
-    description: 'Frescura total tras descanso · 30m netos (157-166 BPM) @ 92-95 RPM',
+    description: 'Frescura total tras descanso · 30m-42m netos en 157-166 BPM @ 92-95 RPM',
     isRest: false
   },
   {
@@ -60,7 +64,7 @@ export const ROTATING_CYCLE_DAYS = [
     name: 'Día 2 · Fondo Z2 Extendido',
     shortName: 'Día 2: Fondo Z2',
     category: 'fondo',
-    description: 'Volumen 60m-80m (113-140 BPM) · Cadencia 90+ RPM con bloques aero',
+    description: '60m-80m (113-140 BPM) · Cadencia 90+ RPM con bloques aero progresivos',
     isRest: false
   },
   {
@@ -104,7 +108,6 @@ export function getCycleDayForDate(dateStr, anchorDate = '2026-10-29', anchorCyc
 export function getMondayOfDate(d) {
   const date = new Date(d);
   const day = date.getDay();
-  // 0 es domingo -> retroceder 6 días; 1 es lunes -> 0 días; etc.
   const diff = date.getDate() - day + (day === 0 ? -6 : 1);
   date.setDate(diff);
   date.setHours(0, 0, 0, 0);
@@ -112,47 +115,69 @@ export function getMondayOfDate(d) {
 }
 
 export function formatDateISO(date) {
-  const d = new Date(date);
-  const year = d.getFullYear();
-  const month = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
+  return formatLocalDateISO(date);
 }
 
 class TrainingTracker {
   constructor() {
     this.storageKey = 'painCaveTrainingPlan';
     this.plan = this.loadPlan();
+    this.syncAutoWeek();
   }
 
   loadPlan() {
     try {
+      const todayStr = formatDateISO(new Date());
       if (typeof localStorage === 'undefined') {
-        return JSON.parse(JSON.stringify(DEFAULT_PLAN_CONFIG));
+        const fallback = JSON.parse(JSON.stringify(DEFAULT_PLAN_CONFIG));
+        fallback.startDate = todayStr;
+        fallback.weekAnchorDate = todayStr;
+        return fallback;
       }
       const raw = localStorage.getItem(this.storageKey);
       if (!raw) {
         const initial = JSON.parse(JSON.stringify(DEFAULT_PLAN_CONFIG));
-        initial.startDate = formatDateISO(new Date());
+        initial.startDate = todayStr;
+        initial.weekAnchorDate = todayStr;
+        initial.weekAnchorNumber = 1;
         localStorage.setItem(this.storageKey, JSON.stringify(initial));
         return initial;
       }
+
       const parsed = JSON.parse(raw);
-      // Validar fases mínimas
+      let needsSave = false;
+
       if (!parsed.phases || !Array.isArray(parsed.phases) || parsed.phases.length === 0) {
         parsed.phases = JSON.parse(JSON.stringify(DEFAULT_PLAN_CONFIG.phases));
+        needsSave = true;
       }
       if (!parsed.startDate) {
-        parsed.startDate = formatDateISO(new Date());
+        parsed.startDate = todayStr;
+        needsSave = true;
       }
       if (!parsed.cycleAnchorDate) {
         parsed.cycleAnchorDate = DEFAULT_PLAN_CONFIG.cycleAnchorDate;
         parsed.cycleAnchorDay = DEFAULT_PLAN_CONFIG.cycleAnchorDay;
+        needsSave = true;
       }
-      // Actualizar a nuevas zonas y microciclo si el plan tenía formato antiguo
-      if (parsed.phases && parsed.phases[0] && (!parsed.phases[0].description.includes('157-166') || !parsed.phases[0].description.includes('60 min'))) {
+      // Migración única por versión de esquema (sin sobrescribir el progreso en cada carga)
+      if (!parsed.schemaVersion || parsed.schemaVersion < DEFAULT_PLAN_CONFIG.schemaVersion) {
+        parsed.schemaVersion = DEFAULT_PLAN_CONFIG.schemaVersion;
         parsed.phases = JSON.parse(JSON.stringify(DEFAULT_PLAN_CONFIG.phases));
         parsed.name = DEFAULT_PLAN_CONFIG.name;
+        if (!parsed.weekAnchorDate) {
+          parsed.weekAnchorDate = todayStr;
+          parsed.weekAnchorNumber = parsed.currentWeek || 1;
+        }
+        needsSave = true;
+      }
+      if (!parsed.weekAnchorDate) {
+        parsed.weekAnchorDate = parsed.startDate || todayStr;
+        parsed.weekAnchorNumber = parsed.currentWeek || 1;
+        needsSave = true;
+      }
+
+      if (needsSave) {
         this.savePlan(parsed);
       }
       return parsed;
@@ -169,47 +194,64 @@ class TrainingTracker {
     }
   }
 
+  /**
+   * Sincroniza automáticamente la semana y fase actuales según los días transcurridos
+   * desde `weekAnchorDate`.
+   */
+  syncAutoWeek() {
+    const anchorStr = this.plan.weekAnchorDate || this.plan.startDate;
+    if (!anchorStr) return;
+
+    const todayStr = formatDateISO(new Date());
+    const [y1, m1, d1] = anchorStr.split('-').map(Number);
+    const [y2, m2, d2] = todayStr.split('-').map(Number);
+    const t1 = Date.UTC(y1, m1 - 1, d1);
+    const t2 = Date.UTC(y2, m2 - 1, d2);
+    const diffDays = Math.max(0, Math.floor((t2 - t1) / 86400000));
+
+    const totalWeeks = this.getTotalPlanWeeks();
+    const anchorNum = parseInt(this.plan.weekAnchorNumber, 10) || 1;
+    const computedWeek = Math.max(1, Math.min(totalWeeks, anchorNum + Math.floor(diffDays / 7)));
+
+    const phases = this.getPhasesWithRanges();
+    const matched = phases.find(p => computedWeek >= p.startWeek && computedWeek <= p.endWeek) || phases[phases.length - 1];
+
+    if (this.plan.currentWeek !== computedWeek || (matched && this.plan.currentPhaseId !== matched.id)) {
+      this.plan.currentWeek = computedWeek;
+      if (matched) this.plan.currentPhaseId = matched.id;
+      this.savePlan();
+    }
+  }
+
   getPhasesWithRanges() {
     let currentStart = 1;
     return this.plan.phases.map(phase => {
       const startWeek = currentStart;
       const endWeek = startWeek + Math.max(1, phase.weeks || 4) - 1;
       currentStart = endWeek + 1;
-      return {
-        ...phase,
-        startWeek,
-        endWeek
-      };
+      return { ...phase, startWeek, endWeek };
     });
   }
 
   getTotalPlanWeeks() {
-    return this.plan.phases.reduce((sum, p) => sum + (parseInt(p.weeks) || 4), 0);
+    return this.plan.phases.reduce((sum, p) => sum + (parseInt(p.weeks, 10) || 4), 0);
   }
 
-  /**
-   * Obtiene la fase y semana actuales calculadas o seleccionadas
-   */
   getCurrentProgress() {
+    this.syncAutoWeek();
     const phases = this.getPhasesWithRanges();
     const totalWeeks = this.getTotalPlanWeeks();
-    let week = parseInt(this.plan.currentWeek) || 1;
+    let week = parseInt(this.plan.currentWeek, 10) || 1;
     if (week < 1) week = 1;
 
-    // Buscar a qué fase pertenece esta semana
-    let matchedPhase = phases.find(p => week >= p.startWeek && week <= p.endWeek);
-    if (!matchedPhase) {
-      matchedPhase = phases[phases.length - 1];
-    }
-
+    const matchedPhase = phases.find(p => week >= p.startWeek && week <= p.endWeek) || phases[phases.length - 1];
     const weekInPhase = week - matchedPhase.startWeek + 1;
     const phaseProgressPct = Math.min(100, Math.round((weekInPhase / matchedPhase.weeks) * 100));
     const overallProgressPct = Math.min(100, Math.round((week / totalWeeks) * 100));
 
-    // Determinar semanas activas en el histórico
     const stats = gamification.getStats();
     const workoutDates = (stats.workouts || []).map(w => w.date);
-    const uniqueWeeks = new Set(workoutDates.map(d => formatDateISO(getMondayOfDate(new Date(d + 'T00:00:00')))));
+    const uniqueWeeks = new Set(workoutDates.map(d => formatDateISO(getMondayOfDate(new Date(d + 'T12:00:00')))));
 
     return {
       planName: this.plan.name,
@@ -227,9 +269,6 @@ class TrainingTracker {
     };
   }
 
-  /**
-   * Obtiene el estado detallado de los 7 días de la semana actual mapeados al ciclo rotativo
-   */
   getWeekOverview(targetDate = new Date()) {
     const monday = getMondayOfDate(targetDate);
     const todayStr = formatDateISO(new Date());
@@ -249,9 +288,6 @@ class TrainingTracker {
 
       const cycleMeta = getCycleDayForDate(dateStr, anchorDate, anchorDay);
       const dayWorkouts = allWorkouts.filter(w => w.date === dateStr);
-      const isToday = (dateStr === todayStr);
-      const isFuture = (dateStr > todayStr);
-      const isCompleted = dayWorkouts.length > 0;
 
       return {
         dayIndex,
@@ -265,9 +301,9 @@ class TrainingTracker {
         expectedTitle: cycleMeta.name,
         category: cycleMeta.category,
         isRest: cycleMeta.isRest,
-        isToday,
-        isFuture,
-        isCompleted,
+        isToday: dateStr === todayStr,
+        isFuture: dateStr > todayStr,
+        isCompleted: dayWorkouts.length > 0,
         workouts: dayWorkouts,
         totalDuration: dayWorkouts.reduce((acc, w) => acc + (w.durationMinutes || 0), 0),
         totalXp: dayWorkouts.reduce((acc, w) => acc + (w.earnedXP || 0), 0)
@@ -281,8 +317,7 @@ class TrainingTracker {
     const todayCycle = getCycleDayForDate(todayStr, anchorDate, anchorDay);
     const tomorrow = new Date();
     tomorrow.setDate(tomorrow.getDate() + 1);
-    const tomorrowStr = formatDateISO(tomorrow);
-    const tomorrowCycle = getCycleDayForDate(tomorrowStr, anchorDate, anchorDay);
+    const tomorrowCycle = getCycleDayForDate(formatDateISO(tomorrow), anchorDate, anchorDay);
 
     return {
       mondayDate: formatDateISO(monday),
@@ -295,39 +330,181 @@ class TrainingTracker {
     };
   }
 
+  /**
+   * Analítica: Volumen semanal de las últimas N semanas (Calidad vs Fondo).
+   */
+  getWeeklyVolumeHistory(numWeeks = 8) {
+    const stats = gamification.getStats();
+    const workouts = stats.workouts || [];
+    const currentMonday = getMondayOfDate(new Date());
+    const weeks = [];
+
+    for (let i = numWeeks - 1; i >= 0; i--) {
+      const m = new Date(currentMonday);
+      m.setDate(currentMonday.getDate() - i * 7);
+      const mondayStr = formatDateISO(m);
+
+      const sun = new Date(m);
+      sun.setDate(m.getDate() + 6);
+      const sundayStr = formatDateISO(sun);
+
+      const weekWorkouts = workouts.filter(w => w.date >= mondayStr && w.date <= sundayStr);
+      let calidadMinutes = 0;
+      let fondoMinutes = 0;
+
+      weekWorkouts.forEach(w => {
+        const mins = w.durationMinutes || 0;
+        const rid = (w.routineId || '').toLowerCase();
+        const title = (w.session || '').toLowerCase();
+        if (w.category === 'calidad' || rid.includes('sweet_spot') || rid.includes('umbral') || title.includes('sweet spot') || title.includes('umbral')) {
+          calidadMinutes += mins;
+        } else {
+          fondoMinutes += mins;
+        }
+      });
+
+      const label = i === 0 ? 'Actual' : `${m.getDate()}/${m.getMonth() + 1}`;
+      weeks.push({
+        label,
+        mondayStr,
+        totalMinutes: calidadMinutes + fondoMinutes,
+        calidadMinutes,
+        fondoMinutes,
+        sessionsCount: weekWorkouts.length
+      });
+    }
+    return weeks;
+  }
+
+  /**
+   * Analítica: Distribución acumulada de tiempo en zonas cardíacas (últimos N días).
+   */
+  getZoneDistributionStats(days = 30) {
+    const stats = gamification.getStats();
+    const workouts = stats.workouts || [];
+    const cutoff = new Date();
+    cutoff.setDate(cutoff.getDate() - days);
+    const cutoffStr = formatDateISO(cutoff);
+
+    const totals = { '1': 0, '2': 0, '3': 0, 'SS': 0, '4': 0, '5': 0 };
+    let totalSec = 0;
+    let complianceSum = 0;
+    let complianceCount = 0;
+
+    workouts.forEach(w => {
+      if (!w.date || w.date < cutoffStr) return;
+      if (w.zoneSeconds) {
+        Object.keys(totals).forEach(z => {
+          const sec = w.zoneSeconds[z] || 0;
+          totals[z] += sec;
+          totalSec += sec;
+        });
+      }
+      if (typeof w.targetCompliancePct === 'number') {
+        complianceSum += w.targetCompliancePct;
+        complianceCount++;
+      }
+    });
+
+    return {
+      totals,
+      totalSeconds: totalSec,
+      avgCompliancePct: complianceCount > 0 ? Math.round(complianceSum / complianceCount) : null
+    };
+  }
+
+  /**
+   * Analítica: Tendencia de FC media para Fondo Z2 y Sweet Spot.
+   */
+  getEfficiencyTrend() {
+    const stats = gamification.getStats();
+    const withHr = (stats.workouts || []).filter(w => typeof w.avgBpm === 'number' && w.avgBpm > 0);
+
+    const calcTrend = (list) => {
+      if (list.length === 0) return { count: 0, latestAvg: null, delta: null };
+      const recent = list.slice(-3);
+      const latestAvg = Math.round(recent.reduce((s, w) => s + w.avgBpm, 0) / recent.length);
+      if (list.length < 4) return { count: list.length, latestAvg, delta: null };
+      const prev = list.slice(Math.max(0, list.length - 6), list.length - 3);
+      const prevAvg = Math.round(prev.reduce((s, w) => s + w.avgBpm, 0) / prev.length);
+      return { count: list.length, latestAvg, delta: latestAvg - prevAvg };
+    };
+
+    const z2List = withHr.filter(w => {
+      const rid = (w.routineId || '').toLowerCase();
+      const title = (w.session || '').toLowerCase();
+      return w.category === 'fondo' || rid.includes('fondo') || rid.includes('z2') || title.includes('z2');
+    });
+
+    const ssList = withHr.filter(w => {
+      const rid = (w.routineId || '').toLowerCase();
+      const title = (w.session || '').toLowerCase();
+      return rid.includes('sweet_spot') || title.includes('sweet spot');
+    });
+
+    return {
+      z2: calcTrend(z2List),
+      ss: calcTrend(ssList)
+    };
+  }
+
+  /**
+   * Analítica: Adherencia al microciclo 4D en los últimos N días.
+   */
+  getCycleAdherence(days = 28) {
+    const stats = gamification.getStats();
+    const workoutDates = new Set((stats.workouts || []).map(w => w.date));
+    const anchorDate = this.plan.cycleAnchorDate || '2026-10-29';
+    const anchorDay = this.plan.cycleAnchorDay || 1;
+
+    const today = new Date();
+    let expectedActive = 0;
+    let completedActive = 0;
+
+    for (let i = 0; i < days; i++) {
+      const d = new Date(today);
+      d.setDate(today.getDate() - i);
+      const ds = formatDateISO(d);
+      if (this.plan.startDate && ds < this.plan.startDate) continue;
+      const meta = getCycleDayForDate(ds, anchorDate, anchorDay);
+      if (!meta.isRest) {
+        expectedActive++;
+        if (workoutDates.has(ds)) completedActive++;
+      }
+    }
+
+    return {
+      expectedActive,
+      completedActive,
+      pct: expectedActive > 0 ? Math.min(100, Math.round((completedActive / expectedActive) * 100)) : 0
+    };
+  }
+
   setCycleAnchor(dateStr, cycleDay) {
     this.plan.cycleAnchorDate = dateStr || formatDateISO(new Date());
-    this.plan.cycleAnchorDay = parseInt(cycleDay) || 1;
+    this.plan.cycleAnchorDay = parseInt(cycleDay, 10) || 1;
     this.savePlan();
     return this.getCurrentProgress();
   }
 
-  /**
-   * Consulta entrenamientos para una fecha específica (usado por el calendario)
-   */
   getWorkoutsForDate(dateStr) {
     const stats = gamification.getStats();
     return (stats.workouts || []).filter(w => w.date === dateStr);
   }
 
-  /**
-   * Obtiene el nombre del día en español a partir de una fecha YYYY-MM-DD
-   */
   getDayName(dateStr) {
     const d = new Date(dateStr + 'T12:00:00');
     const days = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
     return days[d.getDay()];
   }
 
-  /**
-   * Métodos para actualizar el plan y fases (Futuro / Personalización)
-   */
   setCurrentWeek(weekNumber) {
     const total = this.getTotalPlanWeeks();
-    const valid = Math.max(1, Math.min(parseInt(weekNumber) || 1, total));
+    const valid = Math.max(1, Math.min(parseInt(weekNumber, 10) || 1, total));
     this.plan.currentWeek = valid;
-    
-    // Sincronizar phaseId correspondiente
+    this.plan.weekAnchorDate = formatDateISO(new Date());
+    this.plan.weekAnchorNumber = valid;
+
     const phases = this.getPhasesWithRanges();
     const current = phases.find(p => valid >= p.startWeek && valid <= p.endWeek);
     if (current) {
@@ -341,67 +518,18 @@ class TrainingTracker {
     const phases = this.getPhasesWithRanges();
     const phase = phases.find(p => p.id === phaseId);
     if (phase) {
-      this.plan.currentPhaseId = phase.id;
-      this.plan.currentWeek = phase.startWeek;
-      this.savePlan();
+      return this.setCurrentWeek(phase.startWeek);
     }
-    return this.getCurrentProgress();
-  }
-
-  addPhase({ name, subtitle, weeks, description, colorClass }) {
-    const count = this.plan.phases.length + 1;
-    const newPhase = {
-      id: `fase${count}_${Date.now()}`,
-      name: name || `Fase ${count}`,
-      subtitle: subtitle || 'Fase Personalizada',
-      weeks: parseInt(weeks) || 4,
-      description: description || 'Fase de entrenamiento personalizada.',
-      colorClass: colorClass || 'cyan'
-    };
-    this.plan.phases.push(newPhase);
-    this.savePlan();
-    return newPhase;
-  }
-
-  updatePhase(phaseId, updateData) {
-    const phase = this.plan.phases.find(p => p.id === phaseId);
-    if (!phase) throw new Error("Fase no encontrada");
-    if (updateData.name) phase.name = updateData.name;
-    if (updateData.subtitle) phase.subtitle = updateData.subtitle;
-    if (updateData.weeks) phase.weeks = Math.max(1, parseInt(updateData.weeks));
-    if (updateData.description) phase.description = updateData.description;
-    if (updateData.colorClass) phase.colorClass = updateData.colorClass;
-    this.savePlan();
-    return phase;
-  }
-
-  removePhase(phaseId) {
-    if (this.plan.phases.length <= 1) {
-      throw new Error("El plan debe contener al menos una fase.");
-    }
-    this.plan.phases = this.plan.phases.filter(p => p.id !== phaseId);
-    // Reajustar semana actual si se pasa
-    const total = this.getTotalPlanWeeks();
-    if (this.plan.currentWeek > total) {
-      this.plan.currentWeek = total;
-    }
-    this.savePlan();
-  }
-
-  startNewCycle(cycleName = null) {
-    this.plan.cycleNumber = (this.plan.cycleNumber || 1) + 1;
-    this.plan.currentWeek = 1;
-    this.plan.currentPhaseId = this.plan.phases[0]?.id || 'fase1';
-    this.plan.startDate = formatDateISO(new Date());
-    if (cycleName) this.plan.name = cycleName;
-    this.savePlan();
     return this.getCurrentProgress();
   }
 
   resetProgress() {
+    const todayStr = formatDateISO(new Date());
     this.plan.currentWeek = 1;
+    this.plan.weekAnchorDate = todayStr;
+    this.plan.weekAnchorNumber = 1;
     this.plan.currentPhaseId = this.plan.phases[0]?.id || 'fase1';
-    this.plan.startDate = formatDateISO(new Date());
+    this.plan.startDate = todayStr;
     this.savePlan();
     return this.getCurrentProgress();
   }

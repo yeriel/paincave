@@ -2,6 +2,8 @@
  * Manejador de Web Bluetooth para Frecuencia Cardíaca (HRM BLE)
  */
 
+import { DEFAULT_MAX_HR, classifyBpmZone, getZoneBpmBounds } from './constants.js';
+
 class BluetoothManager {
   constructor() {
     this.device = null;
@@ -9,13 +11,18 @@ class BluetoothManager {
     this.characteristic = null;
     this.isConnected = false;
     this.currentBpm = null;
-    this.samples = []; // Muestras registradas para análisis post-entreno
+    this.currentTargetZone = null;
+    this.samples = []; // { timestamp, bpm, targetZone }
     this.onBpmUpdate = null;
     this.onConnectionChange = null;
   }
 
   isSupported() {
-    return 'bluetooth' in navigator;
+    return typeof navigator !== 'undefined' && 'bluetooth' in navigator;
+  }
+
+  setTargetZone(zone) {
+    this.currentTargetZone = zone || null;
   }
 
   async connect() {
@@ -59,7 +66,11 @@ class BluetoothManager {
     const val = event.target.value;
     const bpm = (val.getUint8(0) & 0x01) === 0 ? val.getUint8(1) : val.getUint16(1, true);
     this.currentBpm = bpm;
-    this.samples.push({ timestamp: Date.now(), bpm });
+    this.samples.push({
+      timestamp: Date.now(),
+      bpm,
+      targetZone: this.currentTargetZone
+    });
 
     if (this.onBpmUpdate) {
       this.onBpmUpdate(bpm);
@@ -70,16 +81,45 @@ class BluetoothManager {
     this.samples = [];
   }
 
-  getHeartRateStats() {
+  getHeartRateStats(maxHr = DEFAULT_MAX_HR) {
     if (this.samples.length === 0) {
-      return { avg: null, max: null, samplesCount: 0 };
+      return { avg: null, max: null, samplesCount: 0, zoneSeconds: null, targetCompliancePct: null };
     }
-    const bpms = this.samples.map(s => s.bpm);
-    const sum = bpms.reduce((a, b) => a + b, 0);
+
+    const zoneSeconds = { '1': 0, '2': 0, '3': 0, 'SS': 0, '4': 0, '5': 0 };
+    let weightedSum = 0;
+    let totalWeight = 0;
+    let maxBpm = 0;
+    let targetTotalSec = 0;
+    let targetInZoneSec = 0;
+
+    for (let i = 0; i < this.samples.length; i++) {
+      const s = this.samples[i];
+      const next = this.samples[i + 1];
+      const dt = next ? Math.max(1, Math.min(5, Math.round((next.timestamp - s.timestamp) / 1000))) : 1;
+
+      weightedSum += s.bpm * dt;
+      totalWeight += dt;
+      if (s.bpm > maxBpm) maxBpm = s.bpm;
+
+      const z = classifyBpmZone(s.bpm, maxHr, s.targetZone);
+      zoneSeconds[z] = (zoneSeconds[z] || 0) + dt;
+
+      if (s.targetZone) {
+        targetTotalSec += dt;
+        const bounds = getZoneBpmBounds(s.targetZone, maxHr);
+        if (s.bpm >= bounds.min && s.bpm <= bounds.max) {
+          targetInZoneSec += dt;
+        }
+      }
+    }
+
     return {
-      avg: Math.round(sum / bpms.length),
-      max: Math.max(...bpms),
-      samplesCount: bpms.length
+      avg: totalWeight > 0 ? Math.round(weightedSum / totalWeight) : null,
+      max: maxBpm || null,
+      samplesCount: this.samples.length,
+      zoneSeconds,
+      targetCompliancePct: targetTotalSec > 0 ? Math.round((targetInZoneSec / targetTotalSec) * 100) : null
     };
   }
 }

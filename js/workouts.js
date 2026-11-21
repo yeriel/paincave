@@ -5,6 +5,9 @@
  */
 
 import { gamification } from './gamification.js';
+import { getZoneBpmRange } from './constants.js';
+
+export { getZoneBpmRange };
 
 // Mapeo fisiológico de RPE (1-10) a Zona Cardíaca (1-5 + Sweet Spot)
 export function getZoneFromRpe(rpe) {
@@ -16,23 +19,6 @@ export function getZoneFromRpe(rpe) {
 
   if (rpe <= 8.8) return 4;    // Umbral de lactato (85-94% FC Máx = 161-178 BPM)
   return 5;                    // VO2 Máx (94-100% FC Máx = 178-189 BPM)
-}
-
-// Rango BPM estimado para cada zona según FC Máx (Calibrado con FC Máx = 189 BPM)
-export function getZoneBpmRange(zone, maxHr = null) {
-  const hr = maxHr || gamification.getMaxHR();
-  const z = typeof zone === 'string' ? zone.trim().toUpperCase() : String(zone);
-  if (z === 'SS' || z === 'SWEETSPOT' || z === 'SWEET SPOT') {
-    return `${Math.round(hr * 0.83)} - ${Math.round(hr * 0.88)}`; // 157 - 166 BPM (83-88%)
-  }
-  switch (parseInt(z)) {
-    case 1: return `<${Math.round(hr * 0.60)}`; // < 113 BPM (< 60%)
-    case 2: return `${Math.round(hr * 0.60)} - ${Math.round(hr * 0.74)}`; // 113 - 140 BPM (60-74%)
-    case 3: return `${Math.round(hr * 0.75)} - ${Math.round(hr * 0.85)}`; // 142 - 161 BPM (75-85%)
-    case 4: return `${Math.round(hr * 0.85)} - ${Math.round(hr * 0.94)}`; // 161 - 178 BPM (85-94%)
-    case 5: return `${Math.round(hr * 0.94)} - ${hr}`; // 178 - 189 BPM (94-100%)
-    default: return '—';
-  }
 }
 
 // Normalizador de paso / fase individual
