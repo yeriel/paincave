@@ -12,18 +12,14 @@ import { trainingTracker, formatDateISO } from './trainingTracker.js';
 
 class PainCaveApp {
   constructor() {
-    this.selectedLevel = 'fase1';
     this.activeCategory = 'todos';
     this.tempWorkoutBuffer = null;
   }
 
   init() {
-    // Limpieza de Service Worker y cachés anteriores (modo web estándar sin PWA)
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.getRegistrations().then(registrations => {
-        for (const reg of registrations) {
-          reg.unregister();
-        }
+        for (const reg of registrations) reg.unregister();
       }).catch(() => {});
       if ('caches' in window) {
         caches.keys().then(keys => {
@@ -32,17 +28,11 @@ class PainCaveApp {
       }
     }
 
-    // Calibración inicial de FC Máx personalizada (189 BPM)
     if (gamification.getMaxHR() === 190) {
       gamification.setMaxHR(189);
     }
 
-    // Sincronizar fase inicial con la semana automática del plan
-    const prog = trainingTracker.getCurrentProgress();
-    this.selectedLevel = prog.matchedPhase?.id || 'fase1';
-
     ui.init();
-    ui.updateLevelTabs(this.selectedLevel);
     workoutEngine.initVisibilityWatcher();
 
     // Conectar callbacks de Bluetooth
@@ -105,6 +95,10 @@ class PainCaveApp {
       }
     };
 
+    workoutEngine.onHydrationCue = () => {
+      ui.showHydrationToast();
+    };
+
     workoutEngine.onWorkoutComplete = (summaryData) => {
       if ('vibrate' in navigator) {
         try { navigator.vibrate([200, 100, 200, 100, 300]); } catch (e) {}
@@ -150,14 +144,7 @@ class PainCaveApp {
     }
 
     // Renderizar Pool de Rutinas y vista inicial
-    ui.renderRoutinesPool(this.selectedLevel, this.activeCategory);
-  }
-
-  setLevel(level) {
-    this.selectedLevel = level;
-    workoutEngine.selectedLevel = level;
-    ui.updateLevelTabs(level);
-    ui.renderRoutinesPool(this.selectedLevel, this.activeCategory);
+    ui.renderRoutinesPool(this.activeCategory);
   }
 
   setCategoryFilter(category) {
@@ -165,7 +152,7 @@ class PainCaveApp {
     document.querySelectorAll('.cat-pill').forEach(btn => {
       btn.classList.toggle('chip-active', btn.dataset.category === category);
     });
-    ui.renderRoutinesPool(this.selectedLevel, this.activeCategory);
+    ui.renderRoutinesPool(this.activeCategory);
   }
 
   toggleVoiceQuick() {
@@ -184,35 +171,51 @@ class PainCaveApp {
     }
   }
 
-  openPreWorkoutModal(routineId) {
-    const routine = getRoutine(routineId, this.selectedLevel);
+  openPreWorkoutModal(routineId, durationMinutes = null) {
+    const routine = getRoutine(routineId, durationMinutes);
     if (!routine) return;
 
-    const prog = trainingTracker.getCurrentProgress();
-    const phaseNames = {
-      fase1: 'Fase 1 (Cimientos)',
-      fase2: 'Fase 2 (Densidad)',
-      fase3: 'Fase 3 (Dominio Aero)'
-    };
-    const phaseLabel = phaseNames[this.selectedLevel] || (prog.matchedPhase?.id === this.selectedLevel ? `${prog.matchedPhase.name} (${prog.matchedPhase.subtitle})` : this.selectedLevel.toUpperCase());
+    const totalSec = routine.steps.reduce((a, s) => a + s.t, 0);
+    const totalMins = Math.round(totalSec / 60);
 
     this.tempWorkoutBuffer = {
       routine: routine.steps,
-      name: `${routine.title} · ${phaseLabel}`,
+      name: routine.selectedDuration === 90 ? `${routine.title} (90m)` : routine.title,
       routineId: routine.id,
       category: routine.category || null,
-      day: routine.day,
-      phaseId: this.selectedLevel,
-      phaseName: phaseLabel,
-      weekNumber: prog.currentWeek
+      day: routine.day
     };
 
     document.getElementById('preWorkoutType').textContent = routine.title;
-    const totalSec = routine.steps.reduce((a, s) => a + s.t, 0);
     const badgeEl = document.getElementById('preWorkoutDurationBadge');
-    if (badgeEl) badgeEl.textContent = `${Math.round(totalSec / 60)} min · ${routine.steps.length} bloques`;
+    if (badgeEl) badgeEl.textContent = `${totalMins} min · ${routine.steps.length} bloques`;
 
-    // Generar lista de fases limpia y concisa con paleta Strava
+    const refEl = document.getElementById('preWorkoutLastRef');
+    if (refEl) {
+      const lastRef = gamification.getLastRoutineReference(routine.id);
+      if (lastRef) {
+        const parts = [];
+        if (lastRef.resistanceLevel) parts.push(`Nivel ${lastRef.resistanceLevel}`);
+        if (lastRef.feeling) parts.push(lastRef.feeling);
+        refEl.innerHTML = `<i class="ti ti-history text-[#FC5200]"></i> Última vez: <strong class="pc-text">${parts.join(' · ')}</strong>`;
+        refEl.classList.remove('hidden');
+      } else {
+        refEl.classList.add('hidden');
+      }
+    }
+
+    const durToggle = document.getElementById('preWorkoutDurationToggle');
+    if (durToggle) {
+      if (routine.durationOptions) {
+        durToggle.classList.remove('hidden');
+        durToggle.querySelectorAll('.dur-opt-btn').forEach(btn => {
+          btn.classList.toggle('segmented-active', parseInt(btn.dataset.dur, 10) === routine.selectedDuration);
+        });
+      } else {
+        durToggle.classList.add('hidden');
+      }
+    }
+
     const listEl = document.getElementById('preWorkoutStepsList');
     listEl.innerHTML = '';
     routine.steps.forEach((st, idx) => {
@@ -238,6 +241,11 @@ class PainCaveApp {
     ui.openModal('preWorkoutModal');
   }
 
+  selectPreWorkoutDuration(minutes) {
+    if (!this.tempWorkoutBuffer || !this.tempWorkoutBuffer.routineId) return;
+    this.openPreWorkoutModal(this.tempWorkoutBuffer.routineId, minutes);
+  }
+
   startWorkout() {
     if (!this.tempWorkoutBuffer) return;
     ui.closeModals();
@@ -249,7 +257,7 @@ class PainCaveApp {
     const profileContainer = document.getElementById('workoutProfileContainer');
     if (profileContainer) profileContainer.classList.remove('hidden');
 
-    workoutEngine.start(routine, name, this.selectedLevel, meta);
+    workoutEngine.start(routine, name, meta);
 
     const first = routine[0];
     const cue = soundEngine.formatCoachCue(first, true);
@@ -274,6 +282,39 @@ class PainCaveApp {
 
   toggleTheme() {
     ui.toggleTheme();
+  }
+
+  toggleTimeDisplayMode() {
+    ui.toggleTimeDisplayMode();
+  }
+
+  setSummaryFeeling(feeling) {
+    gamification.updateLastWorkoutFeedback({ feeling });
+    document.querySelectorAll('.feeling-btn').forEach(btn => {
+      const active = btn.dataset.feeling === feeling;
+      btn.className = active
+        ? 'feeling-btn py-1.5 rounded-lg text-[11px] font-black bg-[#FC5200] text-white'
+        : 'feeling-btn py-1.5 rounded-lg text-[11px] font-bold pc-card pc-muted';
+    });
+  }
+
+  saveSummaryResistance(val) {
+    gamification.updateLastWorkoutFeedback({ resistanceLevel: val });
+  }
+
+  saveWeightFromInput(inputId) {
+    const el = document.getElementById(inputId);
+    if (!el || !el.value) return;
+    try {
+      gamification.recordWeight(el.value);
+      el.value = '';
+      ui.renderHeroTodayCard();
+      if (ui.activeView === 'progress') {
+        ui.renderWeightTrend();
+      }
+    } catch (e) {
+      alert(e.message);
+    }
   }
 
   resetWorkout() {
@@ -307,8 +348,6 @@ class PainCaveApp {
   resumeSavedState() {
     const ok = workoutEngine.resumeSavedState();
     if (ok) {
-      this.selectedLevel = workoutEngine.selectedLevel;
-      ui.updateLevelTabs(this.selectedLevel);
       ui.closeModals();
       ui.buildDots(workoutEngine.workout.length);
       ui.updateDots(workoutEngine.currentStep, workoutEngine.workout.length);
@@ -361,13 +400,14 @@ class PainCaveApp {
       return;
     }
     try {
-      const { level, steps } = parseCSV(text);
-      this.setLevel(level);
+      const { steps } = parseCSV(text);
       this.tempWorkoutBuffer = {
         routine: steps,
-        name: `Personalizada (${level.toUpperCase()})`
+        name: 'Rutina Personalizada (CSV)'
       };
       document.getElementById('preWorkoutType').textContent = this.tempWorkoutBuffer.name;
+      const durToggle = document.getElementById('preWorkoutDurationToggle');
+      if (durToggle) durToggle.classList.add('hidden');
 
       const listEl = document.getElementById('preWorkoutStepsList');
       listEl.innerHTML = '';
@@ -404,41 +444,12 @@ class PainCaveApp {
 
   alignCycleDay(cycleDay) {
     trainingTracker.setCycleAnchor(formatDateISO(new Date()), cycleDay);
-    ui.renderHeroTodayCard();
-    ui.renderRoutinesPool(this.selectedLevel, this.activeCategory);
-    if (ui.activeView === 'progress') {
-      ui.renderProgressView();
-    }
-  }
-
-  changePlanWeek(weekNumber) {
-    const valid = parseInt(weekNumber, 10) || 1;
-    trainingTracker.setCurrentWeek(valid);
-    this.selectedLevel = trainingTracker.plan.currentPhaseId;
-    ui.updateLevelTabs(this.selectedLevel);
     ui.updateMiniRank();
     ui.renderHeroTodayCard();
+    ui.renderRoutinesPool(this.activeCategory);
     if (ui.activeView === 'progress') {
       ui.renderProgressView();
     }
-    ui.renderRoutinesPool(this.selectedLevel, this.activeCategory);
-  }
-
-  stepPlanWeek(delta) {
-    const current = trainingTracker.plan.currentWeek || 1;
-    this.changePlanWeek(current + delta);
-  }
-
-  resetPlanToWeek1() {
-    trainingTracker.resetProgress();
-    this.selectedLevel = 'fase1';
-    ui.updateLevelTabs('fase1');
-    ui.updateMiniRank();
-    ui.renderHeroTodayCard();
-    if (ui.activeView === 'progress') {
-      ui.renderProgressView();
-    }
-    ui.renderRoutinesPool('fase1', this.activeCategory);
   }
 
   saveMaxHR(val) {

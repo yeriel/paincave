@@ -5,6 +5,7 @@
 import { soundEngine } from './audio.js';
 import { gamification } from './gamification.js';
 import { bluetoothManager } from './bluetooth.js';
+import { getZoneBpmBounds } from './constants.js';
 
 class WorkoutEngine {
   constructor() {
@@ -14,19 +15,22 @@ class WorkoutEngine {
     this.timeLeft = 0;
     this.stepTotal = 0;
     this.sessionTitle = '';
-    this.selectedLevel = 'fase1';
     this.timerInterval = null;
     this.startTime = null;
     this.lastTickTime = null;
     this.lastHiddenTime = null;
     this.wakeLock = null;
     this.storageKey = 'bikeWorkoutState';
+    this.outOfZoneSeconds = 0;
+    this.lastZoneAlertAt = 0;
+    this.lastHydrationMark = 0;
 
     // Callbacks
     this.onTick = null;
     this.onStepChange = null;
     this.onWorkoutComplete = null;
     this.onStatusChange = null;
+    this.onHydrationCue = null;
   }
 
   async requestWakeLock() {
@@ -109,16 +113,18 @@ class WorkoutEngine {
     this.timerInterval = setInterval(() => this.tick(), 1000);
   }
 
-  start(workoutSteps, title, level = 'amateur', metadata = {}) {
+  start(workoutSteps, title, metadata = {}) {
     this.stop(false);
     this.workout = workoutSteps;
     this.sessionTitle = title;
-    this.selectedLevel = level;
     this.workoutMetadata = metadata;
     this.currentStep = 0;
     this.isPaused = false;
     this.startTime = Date.now();
     this.lastTickTime = Date.now();
+    this.outOfZoneSeconds = 0;
+    this.lastZoneAlertAt = 0;
+    this.lastHydrationMark = 0;
     bluetoothManager.clearSessionSamples();
 
     soundEngine.init();
@@ -138,6 +144,7 @@ class WorkoutEngine {
     const st = this.workout[this.currentStep];
     this.stepTotal = st.t;
     this.timeLeft = st.t;
+    this.outOfZoneSeconds = 0;
     bluetoothManager.setTargetZone(st.zone);
 
     if (this.onStepChange) {
@@ -220,6 +227,21 @@ class WorkoutEngine {
         soundEngine.announce(cue);
       }
 
+      // Alerta inteligente de voz si lleva >= 45s fuera de zona objetivo (cooldown 2.5 min)
+      this.checkZoneVoiceAlert();
+
+      // Recordatorio sutil de hidratación cada 20 min en sesiones >= 40 min
+      const elapsedTotal = this.getElapsedTotal();
+      const durationTotal = this.getTotalDuration();
+      if (durationTotal >= 2400 && elapsedTotal >= 1200 && this.timeLeft > 20) {
+        const mark = Math.floor(elapsedTotal / 1200);
+        if (mark > this.lastHydrationMark && elapsedTotal < durationTotal - 300) {
+          this.lastHydrationMark = mark;
+          soundEngine.announce('Recuerda hidratarte, toma un sorbo de agua.');
+          if (this.onHydrationCue) this.onHydrationCue();
+        }
+      }
+
       // Cuenta regresiva 3, 2, 1
       if (this.timeLeft > 0 && this.timeLeft <= 3) {
         soundEngine.playCountdownTick();
@@ -235,6 +257,36 @@ class WorkoutEngine {
     } else {
       // Si el navegador throttled o congeló el bucle por cambio de app
       this.advanceTime(delta);
+    }
+  }
+
+  checkZoneVoiceAlert() {
+    if (!bluetoothManager.isConnected || !bluetoothManager.currentBpm) {
+      this.outOfZoneSeconds = 0;
+      return;
+    }
+    const step = this.workout[this.currentStep];
+    const stepElapsed = this.stepTotal - this.timeLeft;
+    if (!step || !step.zone || stepElapsed < 45 || this.timeLeft <= 15) {
+      this.outOfZoneSeconds = 0;
+      return;
+    }
+
+    const bounds = getZoneBpmBounds(step.zone, gamification.getMaxHR());
+    const bpm = bluetoothManager.currentBpm;
+    const isTooHigh = bpm > bounds.max + 2;
+    const isTooLow = bounds.min > 0 && bpm < bounds.min - 2;
+
+    if (isTooHigh || isTooLow) {
+      this.outOfZoneSeconds++;
+      const now = Date.now();
+      if (this.outOfZoneSeconds >= 45 && (now - this.lastZoneAlertAt) >= 150000) {
+        this.lastZoneAlertAt = now;
+        this.outOfZoneSeconds = 0;
+        soundEngine.announce(isTooHigh ? 'Pulso alto, baja un punto de resistencia.' : 'Pulso bajo, sube un punto el ritmo.');
+      }
+    } else {
+      this.outOfZoneSeconds = 0;
     }
   }
 
@@ -285,7 +337,6 @@ class WorkoutEngine {
       statsRecorded = gamification.recordWorkout(
         elapsed,
         this.sessionTitle,
-        this.selectedLevel,
         bluetoothManager.getHeartRateStats(gamification.getMaxHR()),
         this.workoutMetadata || {}
       );
@@ -317,7 +368,6 @@ class WorkoutEngine {
     const statsRecorded = gamification.recordWorkout(
       elapsed,
       this.sessionTitle,
-      this.selectedLevel,
       hrStats,
       this.workoutMetadata || {}
     );
@@ -326,7 +376,6 @@ class WorkoutEngine {
     if (this.onWorkoutComplete) {
       this.onWorkoutComplete({
         sessionTitle: this.sessionTitle,
-        level: this.selectedLevel,
         metadata: this.workoutMetadata,
         totalSeconds: elapsed,
         hrStats,
@@ -370,7 +419,6 @@ class WorkoutEngine {
       timeLeft: this.timeLeft,
       stepTotal: this.stepTotal,
       sessionTitle: this.sessionTitle,
-      selectedLevel: this.selectedLevel,
       startTime: this.startTime,
       isPaused: this.isPaused,
       savedAt: Date.now()
@@ -405,7 +453,6 @@ class WorkoutEngine {
     this.workoutMetadata = saved.workoutMetadata || {};
     this.currentStep = Math.min(saved.currentStep || 0, this.workout.length - 1);
     this.sessionTitle = saved.sessionTitle || 'Entrenamiento';
-    this.selectedLevel = saved.selectedLevel || 'fase1';
     this.startTime = saved.startTime || Date.now();
 
     const st = this.workout[this.currentStep];

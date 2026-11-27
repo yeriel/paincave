@@ -9,7 +9,7 @@ Este documento establece las convenciones de diseno, invariantes arquitectonicas
 Pain Cave es una aplicacion web de entrenamiento ciclista indoor (rodillo/gimnasio) orientada a su visualizacion en smartphones montados sobre el manillar (pantallas moviles de gama de entrada/media como Redmi 14C / 15C).
 
 Principios clave de diseno:
-* **KISS (Keep It Simple, Stupid)**: Interfaz minimalista, limpia, sin banners redundantes ni saturacion de texto. La informacion critica debe leerse de un vistazo con vibraciones y sudor.
+* **KISS (Keep It Simple, Stupid)**: Interfaz minimalista, limpia, sin banners redundantes ni saturacion de texto. La informacion critica debe leerse de un vistazo con vibracios y sudor.
 * **100% Client-Side**: Sin backend, sin empaquetadores (Webpack, Vite, Rollup) ni librerias de runtime complejas.
 * **Privacidad Total**: Datos almacenados unicamente en `localStorage`.
 

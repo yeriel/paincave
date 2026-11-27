@@ -2,7 +2,7 @@
  * Sistema de Gamificación, Perfil Fisiológico y Estadísticas (LocalStorage)
  */
 
-import { RANKS, LEVEL_XP_MULTIPLIERS, DEFAULT_MAX_HR, ACHIEVEMENTS, formatLocalDateISO } from './constants.js';
+import { RANKS, XP_PER_SECOND, DEFAULT_MAX_HR, ACHIEVEMENTS, formatLocalDateISO } from './constants.js';
 
 class GamificationManager {
   constructor() {
@@ -75,14 +75,12 @@ class GamificationManager {
     return d.getTime();
   }
 
-  recordWorkout(elapsedSeconds, sessionTitle, level, hrStats = null, extraMeta = {}) {
+  recordWorkout(elapsedSeconds, sessionTitle, hrStats = null, extraMeta = {}) {
     if (elapsedSeconds < 15) return null;
 
     const stats = this.getStats();
-    const today = new Date();
-    const todayStr = formatLocalDateISO(today);
+    const todayStr = formatLocalDateISO(new Date());
 
-    // Racha semanal usando fechas locales consistentes
     if (stats.lastWorkoutDate) {
       const weeksDiff = Math.round((this.getWeekStart(todayStr) - this.getWeekStart(stats.lastWorkoutDate)) / 604800000);
       stats.streak = weeksDiff === 1 ? (stats.streak || 0) + 1 : (weeksDiff > 1 ? 1 : (stats.streak || 1));
@@ -94,44 +92,91 @@ class GamificationManager {
     const minutes = Math.floor(elapsedSeconds / 60);
     stats.totalMinutes = (stats.totalMinutes || 0) + minutes;
 
-    // Cálculo de XP
-    const mult = LEVEL_XP_MULTIPLIERS[level] || 0.10;
-    const earnedXP = Math.floor(elapsedSeconds * mult);
+    const earnedXP = Math.floor(elapsedSeconds * XP_PER_SECOND);
     stats.totalXP = (stats.totalXP || 0) + earnedXP;
 
     const workoutRecord = {
       date: todayStr,
       timestamp: Date.now(),
       session: sessionTitle,
-      level,
       durationMinutes: minutes,
       earnedXP,
       avgBpm: hrStats ? hrStats.avg : null,
       maxBpm: hrStats ? hrStats.max : null,
       zoneSeconds: hrStats ? hrStats.zoneSeconds : null,
       targetCompliancePct: hrStats ? hrStats.targetCompliancePct : null,
+      cardiacDriftPct: hrStats && typeof hrStats.cardiacDriftPct === 'number' ? hrStats.cardiacDriftPct : null,
+      feeling: null,
+      resistanceLevel: null,
       routineId: extraMeta.routineId || null,
       category: extraMeta.category || null,
-      dayName: extraMeta.day || null,
-      phaseId: extraMeta.phaseId || level,
-      phaseName: extraMeta.phaseName || null,
-      weekNumber: extraMeta.weekNumber || null
+      dayName: extraMeta.day || null
     };
 
     stats.workouts.push(workoutRecord);
-
     this.saveStats(stats);
     return { earnedXP, totalXP: stats.totalXP, streak: stats.streak, workout: workoutRecord };
   }
 
   /**
-   * Evalúa logros reales basados en consistencia, volumen y datos BLE.
+   * Actualiza sensación (RPE rápido) y nivel de resistencia de la última sesión registrada.
    */
-  getAchievements(planCurrentWeek = 1) {
+  updateLastWorkoutFeedback({ feeling, resistanceLevel } = {}) {
+    const stats = this.getStats();
+    if (!stats.workouts || stats.workouts.length === 0) return null;
+    const last = stats.workouts[stats.workouts.length - 1];
+    if (feeling !== undefined) last.feeling = feeling;
+    if (resistanceLevel !== undefined) {
+      const num = parseInt(resistanceLevel, 10);
+      last.resistanceLevel = (!isNaN(num) && num > 0 && num <= 50) ? num : null;
+    }
+    this.saveStats(stats);
+    return last;
+  }
+
+  /**
+   * Obtiene el último registro de resistencia/sensación para una rutina específica.
+   */
+  getLastRoutineReference(routineId) {
+    if (!routineId) return null;
+    const stats = this.getStats();
+    const list = (stats.workouts || []).filter(w => w.routineId === routineId && (w.resistanceLevel || w.feeling));
+    return list.length > 0 ? list[list.length - 1] : null;
+  }
+
+  /**
+   * Registro y consulta de peso corporal (idealmente en días de descanso total).
+   */
+  recordWeight(kg, dateStr = null) {
+    const val = parseFloat(String(kg).replace(',', '.'));
+    if (isNaN(val) || val < 30 || val > 250) {
+      throw new Error("Ingresa un peso válido entre 30 y 250 kg.");
+    }
+    const rounded = Number(val.toFixed(1));
+    const ds = dateStr || formatLocalDateISO(new Date());
+    const stats = this.getStats();
+    if (!Array.isArray(stats.weights)) stats.weights = [];
+
+    const existing = stats.weights.find(w => w.date === ds);
+    if (existing) {
+      existing.kg = rounded;
+    } else {
+      stats.weights.push({ date: ds, kg: rounded });
+      stats.weights.sort((a, b) => a.date.localeCompare(b.date));
+    }
+    this.saveStats(stats);
+    return stats.weights;
+  }
+
+  getWeightHistory() {
+    const stats = this.getStats();
+    return Array.isArray(stats.weights) ? stats.weights : [];
+  }
+
+  getAchievements() {
     const stats = this.getStats();
     const workouts = stats.workouts || [];
 
-    // Agrupar sesiones por semana calendario
     const weekCounts = {};
     let fondoMinutes = 0;
     let ssCount = 0;
@@ -164,8 +209,8 @@ class GamificationManager {
       ss_3: ssCount >= 3,
       ble_5: bleCount >= 5,
       streak_4: (stats.streak || 0) >= 4,
-      phase1_done: planCurrentWeek >= 5 || workouts.length >= 12,
-      plan_12w: planCurrentWeek >= 12 || workouts.length >= 36
+      sessions_20: workouts.length >= 20,
+      hours_25: (stats.totalMinutes || 0) >= 1500
     };
 
     return ACHIEVEMENTS.map(a => ({

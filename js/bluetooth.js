@@ -114,12 +114,28 @@ class BluetoothManager {
       }
     }
 
+    // Deriva cardíaca (1.ª mitad vs 2.ª mitad del cuerpo principal, excluyendo 10% inicial/final)
+    let cardiacDriftPct = null;
+    if (this.samples.length >= 60) {
+      const trim = Math.floor(this.samples.length * 0.10);
+      const core = this.samples.slice(trim, this.samples.length - trim);
+      const mid = Math.floor(core.length / 2);
+      if (mid >= 10) {
+        const avg1 = core.slice(0, mid).reduce((s, x) => s + x.bpm, 0) / mid;
+        const avg2 = core.slice(mid).reduce((s, x) => s + x.bpm, 0) / (core.length - mid);
+        if (avg1 > 0) {
+          cardiacDriftPct = Number((((avg2 - avg1) / avg1) * 100).toFixed(1));
+        }
+      }
+    }
+
     return {
       avg: totalWeight > 0 ? Math.round(weightedSum / totalWeight) : null,
       max: maxBpm || null,
       samplesCount: this.samples.length,
       zoneSeconds,
-      targetCompliancePct: targetTotalSec > 0 ? Math.round((targetInZoneSec / targetTotalSec) * 100) : null
+      targetCompliancePct: targetTotalSec > 0 ? Math.round((targetInZoneSec / targetTotalSec) * 100) : null,
+      cardiacDriftPct
     };
   }
 }

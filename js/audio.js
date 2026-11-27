@@ -180,6 +180,10 @@ class SoundEngine {
       cue = `Calentamiento${step.cadence ? `, ${step.cadence} RPM` : ''}`;
     } else if (pLower.includes('enfriamiento')) {
       cue = 'Enfriamiento, soltar piernas';
+    } else if (pLower.includes('sprint')) {
+      cue = 'Sprint explosivo de pie, máxima potencia';
+    } else if (pLower.includes('torque')) {
+      cue = `Torque fuerza sentado, ${step.cadence || 60} RPM`;
     } else if (pLower.includes('sweet spot') || pLower.includes('sweetspot') || step.zone === 'SS') {
       const aero = step.posture === 'aero' ? ' aero' : '';
       cue = `Sweet Spot${aero}, 157 a 166 pulsaciones`;

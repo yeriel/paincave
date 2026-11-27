@@ -1,119 +1,120 @@
 # Pain Cave
 
-Pain Cave es una aplicacion web ligera y autonoma disenada para el entrenamiento ciclista en rodillo y gimnasio. Funciona completamente del lado del cliente, sin dependencias de backend ni herramientas de compilacion, ofreciendo un cockpit interactivo de alta legibilidad, seguimiento de zonas de frecuencia cardiaca mediante Bluetooth (BLE), guia por voz y gestion de microciclos rotativos.
+**Pain Cave** es una aplicación web ligera y 100% local diseñada para entrenar ciclismo indoor (rodillo o bicicleta estacionaria de gimnasio) desde un smartphone montado en el manillar.
+
+Funciona completamente en el navegador, sin backend, sin pasos de compilación ni librerías externas pesadas, con soporte nativo para pulsómetros Bluetooth (BLE), guía por voz y seguimiento fisiológico diseñado para mejorar tu relación peso/potencia (W/kg) incluso sin potenciómetro.
 
 ---
 
-## Caracteristicas Principales
+## Experiencia de Uso (3 Vistas + Modo Manillar)
 
-### Cockpit de Entrenamiento
-* Temporizador circular con animacion sincronizada y barra de perfil de sesion en tiempo real.
-* Metronomo visual de cadencia (RPM) ajustable segun la fase del entrenamiento.
-* Visualizacion de 4 metricas criticas: Cadencia Objetivo, Zona de Frecuencia Cardiaca, Pulso Real (BLE) y Percepcion Subjetiva del Esfuerzo (RPE).
-* Controles adaptados para uso en manillar y dispositivos moviles: saltar intervalo, ajuste rapido (+/-15s), pausa y finalizacion segura.
-
-### Microciclo Rotativo de 4 Dias
-Estructura de entrenamiento disenada para evitar la acumulacion de fatiga y desacoplarse de la rigidez de dias fijos de la semana:
-* Dia 1: Zona 2 (Resistencia Aerobica Base, 60 minutos).
-* Dia 2: Sweet Spot / Umbral (Series fraccionadas de calidad).
-* Dia 3: Zona 1 / Recuperacion Activa (Regeneracion vascular).
-* Dia 4: Descanso Total (Asimilacion muscular completa).
-
-### Calibracion Fisiologica de Zonas
-Calculo dinamico de zonas cardiacas basado en la Frecuencia Cardiaca Maxima (por defecto calibrado a 189 BPM):
-* Zona 1 (Recuperacion activa): Menor a 60% FC Max (< 113 BPM).
-* Zona 2 (Fondo aerobico): 60% a 74% FC Max (113 - 140 BPM).
-* Zona 3 (Tempo): 75% a 85% FC Max (142 - 161 BPM).
-* Sweet Spot (Sub-umbral): 83% a 88% FC Max (157 - 166 BPM).
-* Zona 4 (Umbral lactico): 85% a 94% FC Max (161 - 178 BPM).
-* Zona 5 (Consumo maximo de oxigeno VO2 Max): 94% a 100% FC Max (178 - 189 BPM).
-
-### Conectividad y Audio
-* Sensor Cardiaco BLE: Conexion nativa via Web Bluetooth API con bandas de pecho y brazaletes compatibles con el servicio estandar Heart Rate (UUID 0x180D).
-* Guia por Voz: Sintesis de voz del navegador (Web Speech API) con avisos de inicio de fase, objetivos de cadencia, cuentas regresivas y advertencias de zona.
-* Exportacion a Strava: Generacion y descarga de archivos en formato TCX con marcas de tiempo, frecuencia cardiaca segundo a segundo y gasto calorico estimado.
-
-### Interfaz y Rendimiento
-* Diseno oscuro atletico de alto contraste inspirado en Strava (fondo neutro #121212, tarjetas #1E1E1E y acento #FC5200).
-* Tipografia numerica tabular monospaced para evitar saltos visuales durante la lectura en movimiento.
-* Calendario interactivo navegable mes a mes con visualizacion del cumplimiento historico y detalle de sesiones.
-* Almacenamiento 100% local en localStorage con opcion de copia de seguridad (exportacion/importacion JSON).
+* **Entrenar:** Resumen visual de tu semana (`L–D`), tarjeta recomendada del día según tu microciclo rotativo, filtros por tipo de sesión (`Calidad`, `Fondo Z2`, `Fuerza / SFR`) y catálogo completo.
+* **Modo Cockpit (Manillar):** Al iniciar una sesión, la navegación desaparece para dejar una pantalla limpia y sudor-friendly con temporizador circular, barra de perfil de bloques, metrónomo de cadencia, 4 métricas clave, botón de tiempo transcurrido/restante en 1 toque y controles rápidos (`-15s`, `Pausar`, `+15s`, `Saltar`, `Detener`).
+* **Progreso:** Racha semanal, adherencia, selector interactivo del ciclo de 8 días, calendario mensual de actividad, gráfico de volumen semanal, distribución real por zonas cardíacas (BLE), eficiencia cardíaca, evolución de peso corporal y registro reciente de cargas/sensación.
+* **Perfil:** Rango ciclista por XP, 8 logros de constancia, configuración de FC Máxima con tabla de zonas en vivo, selector de voz guía y respaldo local en JSON.
+* **Modo Claro y Oscuro + Pantalla Completa Segura:** Selector rápido de tema (claro/oscuro) en la barra superior y márgenes automáticos en pantalla completa para que la cámara frontal del teléfono no tape la interfaz.
 
 ---
 
-## Arquitectura del Proyecto
+## Microciclo Rotativo de 8 Días (100% Bici)
 
-El proyecto sigue una arquitectura modular en JavaScript estandar (ES Modules), sin empaquetadores (Webpack/Vite) ni frameworks adicionales:
+Estructura continua desacoplada de los días fijos de la semana (dos bloques `3+1` que equilibran base aeróbica, fuerza muscular sobre la bici y potencia):
+
+| Día | Sesión | Duración | Enfoque |
+| :--- | :--- | :--- | :--- |
+| **Día 1** | **Sweet Spot 3x11m** | 60 min | Sub-umbral segmentado (`157–166 BPM`) con cambios de cadencia y postura |
+| **Día 2** | **Fondo Aeróbico Z2** | 75 min *(opc. 90 min)* | Resistencia base (`113–140 BPM`) con bloques dinámicos y acople aero |
+| **Día 3** | **Fuerza Específica (SFR)** | 58 min | `5x4m` de torque sentado a `75 RPM` con carga alta + soltura en Z2 |
+| **Día 4** | **Descanso Total** | OFF | Asimilación muscular y control de peso corporal |
+| **Día 5** | **Umbral / VO2 Máx** | 55 min | `4x4m` en Z4 (`161–178 BPM`) combinando cadencia alta y torque |
+| **Día 6** | **Fondo Aeróbico Z2** | 75 min *(opc. 90 min)* | Consolidación aeróbica y eficiencia metabólica |
+| **Día 7** | **Cadencia y Neuromuscular** | 55 min | Rodaje ágil Z2 (`92–95 RPM`) + `6x20s` arrancadas máximas de pie |
+| **Día 8** | **Descanso Total** | OFF | Supercompensación completa y control de peso corporal |
+
+*(Incluye además **Descarga · Rodaje Z2 + Tempo (40m)** disponible para días con fatiga acumulada).*
+
+---
+
+## Zonas Cardíacas
+
+Las zonas se calculan automáticamente a partir de tu **Frecuencia Cardíaca Máxima** (editable en *Perfil*, por defecto `189 BPM`):
+
+* **Z1 (Recuperación activa):** `< 60%` (`< 113 BPM`)
+* **Z2 (Fondo aeróbico):** `60% – 74%` (`113 – 140 BPM`)
+* **Z3 (Tempo):** `75% – 85%` (`142 – 161 BPM`)
+* **Sweet Spot (Sub-umbral):** `83% – 88%` (`157 – 166 BPM`)
+* **Z4 (Umbral anaeróbico):** `85% – 94%` (`161 – 178 BPM`)
+* **Z5 (VO2 Máx / Sprint):** `94% – 100%` (`178 – 189 BPM`)
+
+---
+
+## Funciones Inteligentes para Entrenar sin Potenciómetro
+
+* **Pulsómetro BLE (Web Bluetooth):** Compatible con bandas pectorales y sensores ópticos estándar (`Heart Rate Service 0x180D`).
+* **Guía por Voz Inteligente:** Anuncia el cambio de bloque 10s antes, avisa si llevas 45s fuera de tu zona objetivo (con *cooldown* para no interrumpir de más) y recuerda hidratarte cada 20 min en sesiones largas.
+* **Deriva Cardíaca (*Cardiac Drift*):** Calcula automáticamente el desacoplamiento de pulso entre la primera y segunda mitad de la sesión para medir la madurez de tu base aeróbica.
+* **Sensación y Nivel de Resistencia:** Al terminar cada sesión puedes marcar cómo se sintió (`Fácil`, `Justa`, `Dura`, `Límite`) y el nivel de resistencia usado en la bici; la próxima vez que abras esa rutina te recordará tu referencia anterior.
+* **Peso Corporal en Días de Descanso:** Registro rápido los días de descanso total con curva de tendencia en *Progreso* para acompañar tu evolución de W/kg.
+
+---
+
+## Estructura del Proyecto
+
+Arquitectura modular en JavaScript nativo (ES Modules), sin empaquetadores ni frameworks:
 
 ```text
 paincave/
 ├── assets/
 │   ├── css/
-│   │   ├── tailwind.min.css       # Hoja de estilos base precompilada
-│   │   └── tabler-icons.min.css   # Iconografia Tabler local
-│   └── icons/                     # Iconos y favicons
+│   │   ├── tailwind.min.css       # Utilidades base precompiladas
+│   │   └── tabler-icons.min.css   # Iconografía local Tabler
+│   └── icons/                     # Favicons e iconos de app
 ├── js/
-│   ├── app.js                     # Controlador principal y orquestador del ciclo de vida
-│   ├── engine.js                  # Motor del cronometro, bucle temporal y visibilidad
-│   ├── ui.js                      # Manipulacion de la interfaz, modales y renderizado
-│   ├── workouts.js                # Definicion del catalogo de rutinas y fases
-│   ├── trainingTracker.js         # Logica del microciclo rotativo de 4 dias y plan
-│   ├── bluetooth.js               # Integracion Web Bluetooth API (Heart Rate GATT)
-│   ├── audio.js                   # Web Audio API (beeps) y Web Speech API (voz)
-│   ├── gamification.js            # Sistema de XP, rachas, rangos y zonas cardiacas
-│   ├── exporter.js                # Generador de archivos de entrenamiento en formato TCX
-│   └── storage.js                 # Capa de persistencia local en el navegador
-├── index.html                     # Punto de entrada HTML y reglas CSS especificas
-├── README.md                      # Documentacion del proyecto
-└── AGENTS.md                      # Directrices tecnicas para agentes de inteligencia artificial
+│   ├── app.js                     # Orquestador principal y eventos
+│   ├── audio.js                   # Síntesis de voz (Web Speech) y tonos (Web Audio)
+│   ├── bluetooth.js               # Conexión BLE HRM, zonas y deriva cardíaca
+│   ├── constants.js               # Zonas fisiológicas, colores, rangos y logros
+│   ├── engine.js                  # Motor del cronómetro, alertas de zona y WakeLock
+│   ├── gamification.js            # Historial, XP, rachas, feedback y peso corporal
+│   ├── trainingTracker.js         # Microciclo rotativo 8D y analítica semanal
+│   ├── ui.js                      # Renderizado del DOM, vistas, gráficos SVG y tema
+│   └── workouts.js                # Catálogo de rutinas y parser CSV
+├── index.html                     # Estructura HTML y estilos de tema claro/oscuro
+├── README.md                      # Documentación del proyecto
+└── AGENTS.md                      # Directrices técnicas del repositorio
 ```
 
 ---
 
-## Requisitos y Compatibilidad
+## Cómo Ejecutarlo en Local
 
-* Navegador compatible con ES Modules y Web Bluetooth API (Google Chrome, Microsoft Edge, Brave u Opera en Android, Linux, macOS o Windows).
-* Para la conexion de sensores de frecuencia cardiaca en dispositivos moviles, se requiere Bluetooth activado y permisos de ubicacion/dispositivos cercanos segun las politicas del sistema operativo.
-* No requiere conexion a internet activa para entrenar una vez cargada la aplicacion.
+Al utilizar ES Modules nativos, sirve la carpeta con cualquier servidor HTTP local:
 
----
-
-## Puesta en Marcha
-
-Al ser una aplicacion web estatica basada en modulos de JavaScript, debe servirse a traves de un servidor HTTP local (los modulos ES restringen el protocolo `file://` por politicas de seguridad CORS del navegador).
-
-### Opcion 1: Con Python (incorporado en la mayoria de sistemas)
 ```bash
-# Python 3
+# Con Python 3
 python3 -m http.server 8080
-```
-Abrir `http://localhost:8080` en el navegador.
 
-### Opcion 2: Con Node.js
-```bash
+# O con Node.js
 npx serve -l 8080
 ```
 
-### Opcion 3: Con la extension Live Server en VS Code
-Hacer clic derecho sobre `index.html` y seleccionar "Open with Live Server".
+Luego abre `http://localhost:8080` en **Chrome**, **Edge** o **Brave** (recomendados para soporte de Web Bluetooth).
 
 ---
 
-## Importacion de Entrenamientos Personalizados (CSV)
+## Importar Rutinas Personalizadas (CSV)
 
-La aplicacion permite cargar estructuras de entrenamiento personalizadas pegando texto plano o subiendo un archivo `.csv` con el siguiente formato:
+Desde la vista *Entrenar* puedes pegar texto o subir un `.csv` con el formato `Bloque, Cadencia, RPE, Segundos`:
 
 ```csv
-Fase, Cadencia, RPE, Segundos
-Calentamiento, 90, 4, 300
-Sweet Spot 1, 85, 8, 600
-Recuperacion, 90, 4, 180
-Sweet Spot 2, 85, 8, 600
-Enfriamiento, 85, 3, 300
+Calentamiento, 88, 3.5, 360
+Sweet Spot, 92, 7.5, 600
+Recuperación, 80, 2.5, 240
+Enfriamiento, 78, 2.0, 360
 ```
 
 ---
 
-## Privacidad y Datos
+## Privacidad
 
-Pain Cave no recopila datos de telemetria, cookies analiticas ni informacion personal. Todo el historial de entrenamiento, la configuracion de zonas y las metricas de frecuencia cardiaca residen exclusivamente en el almacenamiento local (`localStorage`) de su navegador web.
+Pain Cave no usa servidores, cuentas ni rastreadores. Todos tus entrenamientos, zonas, sensaciones y registros de peso se guardan exclusivamente en el `localStorage` de tu navegador, con exportación e importación manual en formato JSON desde *Perfil*.

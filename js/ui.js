@@ -45,6 +45,9 @@ export class UIManager {
     this.calendarViewDate = new Date();
     this.activeView = 'train';
     this.isRideActive = false;
+    this.showRemainingTime = false;
+    this.lastTickData = null;
+    this.hydrationToastTimeout = null;
   }
 
   init() {
@@ -83,10 +86,11 @@ export class UIManager {
   }
 
   updateMiniRank() {
-    const prog = trainingTracker.getCurrentProgress();
+    const weekOverview = trainingTracker.getWeekOverview();
+    const todayCycle = weekOverview.todayCycle;
     const sub = document.getElementById('headerSubLabel');
-    if (sub && !this.isRideActive) {
-      sub.textContent = `Sem ${prog.currentWeek} de ${prog.totalWeeks} · ${prog.matchedPhase.name}`;
+    if (sub && !this.isRideActive && todayCycle) {
+      sub.textContent = `Día ${todayCycle.cycleDay} de 8 · ${todayCycle.shortName.replace(/Día \d+: /, '')}`;
     }
   }
 
@@ -128,12 +132,6 @@ export class UIManager {
     } else {
       this.renderHeroTodayCard();
     }
-  }
-
-  updateLevelTabs(selectedLevel) {
-    document.querySelectorAll('.level-tab').forEach(tab => {
-      tab.classList.toggle('segmented-active', tab.dataset.level === selectedLevel);
-    });
   }
 
   setRideMode(isRunning, isPaused = false) {
@@ -347,18 +345,47 @@ export class UIManager {
   }
 
   renderTick({ timeLeft, stepTotal, elapsedTotal, durationTotal, globalProgress }) {
+    this.lastTickData = { elapsedTotal, durationTotal };
     document.getElementById('timerDisplay').textContent = formatTime(timeLeft);
     const ring = document.getElementById('timerRing');
     if (ring) {
       ring.style.strokeDashoffset = this.CIRC * (1 - (timeLeft / stepTotal));
     }
-    document.getElementById('globalTime').textContent = `${formatTime(elapsedTotal)} / ${formatTime(durationTotal)}`;
+    this.updateGlobalTimeText(elapsedTotal, durationTotal);
     document.getElementById('globalProgress').style.width = `${Math.min(100, globalProgress * 100)}%`;
 
     const marker = document.getElementById('profileProgressMarker');
     if (marker) {
       marker.style.left = `${Math.min(100, globalProgress * 100)}%`;
     }
+  }
+
+  updateGlobalTimeText(elapsedTotal, durationTotal) {
+    const el = document.getElementById('globalTime');
+    if (!el) return;
+    if (this.showRemainingTime) {
+      const rem = Math.max(0, durationTotal - elapsedTotal);
+      el.textContent = `-${formatTime(rem)} rest.`;
+    } else {
+      el.textContent = `${formatTime(elapsedTotal)} / ${formatTime(durationTotal)}`;
+    }
+  }
+
+  toggleTimeDisplayMode() {
+    this.showRemainingTime = !this.showRemainingTime;
+    if (this.lastTickData) {
+      this.updateGlobalTimeText(this.lastTickData.elapsedTotal, this.lastTickData.durationTotal);
+    }
+  }
+
+  showHydrationToast() {
+    const el = document.getElementById('hydrationToast');
+    if (!el) return;
+    el.classList.remove('hidden');
+    clearTimeout(this.hydrationToastTimeout);
+    this.hydrationToastTimeout = setTimeout(() => {
+      el.classList.add('hidden');
+    }, 6000);
   }
 
   renderWorkoutProfileBar(steps) {
@@ -448,18 +475,17 @@ export class UIManager {
   renderHeroTodayCard() {
     const strip = document.getElementById('weeklyStripCard');
     const weekOverview = trainingTracker.getWeekOverview();
-    const prog = trainingTracker.getCurrentProgress();
 
     if (strip) {
       const barsHtml = weekOverview.days.map(d => {
         const shortL = d.shortName[0];
         const hasWork = d.isCompleted;
-        const hPct = hasWork ? Math.max(38, Math.min(100, Math.round((d.totalDuration / 80) * 100))) : (d.isToday ? 35 : 55);
-        const barColor = hasWork ? '#FC5200' : (d.isToday ? 'rgba(252,82,0,0.35)' : '#E5E7EB');
+        const hPct = hasWork ? Math.max(38, Math.min(100, Math.round((d.totalDuration / 80) * 100))) : (d.isToday ? 35 : 48);
+        const barColor = hasWork ? '#FC5200' : (d.isToday ? 'rgba(252,82,0,0.45)' : 'var(--pc-bar-idle)');
         const txtColor = d.isToday ? 'text-[#FC5200] font-black' : 'pc-subtle';
         return `
-          <div style="display:flex; flex-direction:column; align-items:center; gap:4px;">
-            <div style="width:10px; height:38px; border-radius:9999px; background:#F3F4F6; display:flex; align-items:flex-end; overflow:hidden;">
+          <div style="display:flex; flex-direction:column; align-items:center; gap:5px;">
+            <div style="width:10px; height:38px; border-radius:9999px; background:var(--pc-bar-track); display:flex; align-items:flex-end; overflow:hidden;">
               <div style="width:100%; height:${hPct}%; background:${barColor}; border-radius:9999px;"></div>
             </div>
             <span class="text-[9px] font-bold ${txtColor}">${shortL}</span>
@@ -475,7 +501,7 @@ export class UIManager {
               ${weekOverview.totalMinutesThisWeek} <span class="text-xs font-bold pc-muted">min</span>
             </div>
             <div class="text-[11px] pc-emerald font-bold mt-0.5">
-              ${weekOverview.completedDaysCount} sesiones · Sem ${prog.currentWeek}/${prog.totalWeeks}
+              ${weekOverview.completedDaysCount} sesiones · Día ${weekOverview.todayCycle?.cycleDay || 1}/8
             </div>
           </div>
           <div style="display:flex; align-items:flex-end; gap:6px; flex-shrink:0;">${barsHtml}</div>
@@ -492,27 +518,41 @@ export class UIManager {
     const doneToday = todayWorkouts.length > 0;
 
     if (!todayCycle || todayCycle.isRest) {
+      const restDayNum = todayCycle?.cycleDay || 4;
+      const weights = gamification.getWeightHistory();
+      const todayWeight = weights.find(w => w.date === todayStr);
+      const lastWeight = weights.length > 0 ? weights[weights.length - 1] : null;
+      const weightPlaceholder = lastWeight ? String(lastWeight.kg) : '75.0';
+
       container.innerHTML = `
-        <div class="pc-card rounded-2xl p-4">
-          <div class="flex items-center justify-between mb-1.5">
-            <span class="text-[10px] font-bold uppercase tracking-wider pc-muted">Semana ${prog.currentWeek} · ${prog.matchedPhase.name}</span>
-            <span class="text-[10px] font-bold px-2.5 py-0.5 rounded-full pc-tile pc-muted">Día 4 · Descanso</span>
+        <div class="pc-card rounded-2xl p-4 space-y-3">
+          <div>
+            <div class="flex items-center justify-between mb-1.5">
+              <span class="text-[10px] font-bold uppercase tracking-wider pc-muted">Microciclo 8D</span>
+              <span class="text-[10px] font-bold px-2.5 py-0.5 rounded-full pc-tile pc-muted">Día ${restDayNum} · Descanso</span>
+            </div>
+            <h2 class="text-lg font-black pc-text flex items-center gap-2">
+              <i class="ti ti-moon text-[#FC5200]"></i> Descanso Total
+            </h2>
+            <p class="text-xs pc-muted mt-0.5">Asimilación muscular y control de peso en ayunas.</p>
           </div>
-          <h2 class="text-lg font-black pc-text flex items-center gap-2">
-            <i class="ti ti-moon text-[#FC5200]"></i> Descanso Total
-          </h2>
-          <p class="text-xs pc-muted mt-0.5 mb-3">Asimilación muscular y descanso del sistema nervioso.</p>
-          <button type="button" onclick="window.painCaveApp.switchView('progress')" class="w-full py-3 rounded-full text-xs font-bold pc-btn-secondary transition-all">
-            Ver mi Progreso
-          </button>
+          <div class="pc-tile rounded-xl p-2.5 flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <span class="text-[10px] font-bold uppercase text-[#FC5200] block">Peso de Control (W/kg)</span>
+              <span class="text-xs pc-text font-semibold">${todayWeight ? `✓ Registrado hoy: ${todayWeight.kg} kg` : 'Registra tu peso de hoy'}</span>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <input type="number" id="restDayWeightInput" step="0.1" min="30" max="250" value="${todayWeight ? todayWeight.kg : ''}" placeholder="${weightPlaceholder}" class="w-16 pc-input rounded-lg text-center font-mono font-bold text-xs py-1.5 outline-none">
+              <button type="button" onclick="window.painCaveApp.saveWeightFromInput('restDayWeightInput')" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-[#FC5200] text-white active:scale-95">Guardar</button>
+            </div>
+          </div>
         </div>
       `;
       return;
     }
 
     const routine = ROUTINES_POOL.find(r => r.id === todayCycle.routineId) || ROUTINES_POOL[0];
-    const phaseId = prog.matchedPhase.id || 'fase1';
-    const steps = routine.levels[phaseId] || routine.levels.fase1;
+    const steps = routine.steps;
     const mins = Math.round(steps.reduce((a, s) => a + s.t, 0) / 60);
     const miniSvg = generateMiniProfileSvg(steps, 120, 24);
 
@@ -520,7 +560,7 @@ export class UIManager {
       <div class="pc-card rounded-2xl p-4">
         <div class="flex items-center justify-between mb-1.5">
           <span class="text-[10px] font-black uppercase tracking-wider text-[#FC5200] flex items-center gap-1">
-            <i class="ti ti-target"></i> Recomendado Hoy
+            <i class="ti ti-target"></i> Día ${todayCycle.cycleDay} · Hoy
           </span>
           ${doneToday
             ? `<span class="text-[10px] font-bold px-2.5 py-0.5 rounded-full pc-badge-auto">✓ Completada</span>`
@@ -542,7 +582,7 @@ export class UIManager {
     `;
   }
 
-  renderRoutinesPool(selectedLevel = 'fase1', activeCategory = 'todos') {
+  renderRoutinesPool(activeCategory = 'todos') {
     const container = document.getElementById('routinesPoolGrid');
     if (!container) return;
     container.innerHTML = '';
@@ -553,13 +593,15 @@ export class UIManager {
 
     const dotCalidad = document.getElementById('pillDotCalidad');
     const dotFondo = document.getElementById('pillDotFondo');
-    if (dotCalidad) dotCalidad.classList.toggle('hidden', todayCycle?.cycleDay !== 1);
-    if (dotFondo) dotFondo.classList.toggle('hidden', todayCycle?.cycleDay !== 2 && todayCycle?.cycleDay !== 3);
+    const dotFuerza = document.getElementById('pillDotFuerza');
+    if (dotCalidad) dotCalidad.classList.toggle('hidden', todayCycle?.category !== 'calidad');
+    if (dotFondo) dotFondo.classList.toggle('hidden', todayCycle?.category !== 'fondo');
+    if (dotFuerza) dotFuerza.classList.toggle('hidden', todayCycle?.category !== 'fuerza');
 
     const filtered = ROUTINES_POOL.filter(r => activeCategory === 'todos' || r.category === activeCategory);
 
     filtered.forEach(routine => {
-      const steps = routine.levels[selectedLevel] || routine.levels.fase1 || Object.values(routine.levels)[0];
+      const steps = routine.steps;
       const totalSec = steps.reduce((a, s) => a + s.t, 0);
       const minutes = Math.round(totalSec / 60);
       const miniSvg = generateMiniProfileSvg(steps);
@@ -620,7 +662,7 @@ export class UIManager {
       restCard.innerHTML = `
         <div class="flex items-center justify-between mb-1">
           <span class="text-xs sm:text-sm font-black pc-text flex items-center gap-1.5">
-            <i class="ti ti-moon text-[#FC5200]"></i> Día 4 · Descanso Total
+            <i class="ti ti-moon text-[#FC5200]"></i> Días 4 y 8 · Descanso Total
           </span>
           ${restBadge}
         </div>
@@ -648,6 +690,25 @@ export class UIManager {
       avgEl.textContent = '—';
       compEl.textContent = 'Sin BLE';
     }
+
+    const driftRow = document.getElementById('summaryDriftRow');
+    const driftVal = document.getElementById('summaryDriftVal');
+    if (driftRow && driftVal) {
+      if (hrStats && typeof hrStats.cardiacDriftPct === 'number') {
+        const sign = hrStats.cardiacDriftPct > 0 ? '+' : '';
+        driftVal.textContent = `${sign}${hrStats.cardiacDriftPct}%`;
+        driftVal.className = `font-mono font-black ${hrStats.cardiacDriftPct <= 4 ? 'pc-emerald' : 'pc-amber'}`;
+        driftRow.classList.remove('hidden');
+      } else {
+        driftRow.classList.add('hidden');
+      }
+    }
+
+    const resInput = document.getElementById('summaryResistanceInput');
+    if (resInput) resInput.value = '';
+    document.querySelectorAll('.feeling-btn').forEach(b => {
+      b.className = 'feeling-btn py-1.5 rounded-lg text-[11px] font-bold pc-card pc-muted';
+    });
 
     this.updateMiniRank();
     this.openModal('summaryModal');
@@ -683,22 +744,23 @@ export class UIManager {
    * VISTA PROGRESO (Reemplaza el antiguo modal limitado)
    */
   renderProgressView(selectedDate = null) {
-    const prog = trainingTracker.getCurrentProgress();
     const weekOverview = trainingTracker.getWeekOverview();
     const adherence = trainingTracker.getCycleAdherence(28);
     const stats = gamification.getStats();
 
-    const weekTitle = document.getElementById('progWeekTitle');
-    if (weekTitle) weekTitle.textContent = `Semana ${prog.currentWeek} / ${prog.totalWeeks} · ${prog.matchedPhase.name}`;
-
-    const phaseSub = document.getElementById('progPhaseSub');
-    if (phaseSub) {
+    const streakTitle = document.getElementById('progStreakTitle');
+    if (streakTitle) {
       const st = stats.streak || 0;
-      phaseSub.textContent = `${prog.matchedPhase.subtitle} · Racha: ${st} ${st === 1 ? 'sem.' : 'sem.'}`;
+      streakTitle.textContent = `${st} ${st === 1 ? 'semana' : 'semanas'} de racha`;
     }
 
-    const overallBar = document.getElementById('progOverallBar');
-    if (overallBar) overallBar.style.width = `${prog.overallProgressPct}%`;
+    const cycleSub = document.getElementById('progCycleSub');
+    if (cycleSub && weekOverview.todayCycle) {
+      cycleSub.textContent = `Día ${weekOverview.todayCycle.cycleDay} de 8 · ${weekOverview.todayCycle.shortName.replace(/Día \d+: /, '')}`;
+    }
+
+    const totalBadge = document.getElementById('progTotalWorkoutsBadge');
+    if (totalBadge) totalBadge.textContent = `${(stats.workouts || []).length} ses.`;
 
     const thisWeekDays = document.getElementById('progThisWeekDays');
     if (thisWeekDays) thisWeekDays.textContent = `${weekOverview.completedDaysCount} Sesiones`;
@@ -749,10 +811,99 @@ export class UIManager {
     this.renderWeeklyVolumeChart();
     this.renderZoneDistribution();
     this.renderEfficiencyTrend();
+    this.renderWeightTrend();
+    this.renderLoadFeelingSummary();
 
     const dateToSelect = selectedDate || this.selectedCalendarDate || formatDateISO(new Date());
     this.renderCalendar(dateToSelect);
     this.renderDayDetail(dateToSelect);
+  }
+
+  renderLoadFeelingSummary() {
+    const container = document.getElementById('loadFeelingContainer');
+    if (!container) return;
+
+    const stats = gamification.getStats();
+    const withFeedback = (stats.workouts || []).filter(w => w.feeling || w.resistanceLevel || typeof w.cardiacDriftPct === 'number');
+    if (withFeedback.length === 0) {
+      container.innerHTML = `<p class="text-[11px] pc-muted py-1">Al terminar tus sesiones, marca tu sensación y nivel de resistencia para ver tu evolución aquí.</p>`;
+      return;
+    }
+
+    // Mostrar las últimas 5 sesiones con datos de sensación/carga/deriva
+    const recent = withFeedback.slice(-5).reverse();
+    const feelingColor = { 'Fácil': 'pc-emerald', 'Justa': 'text-[#FC5200]', 'Dura': 'pc-amber', 'Límite': 'pc-rose' };
+
+    container.innerHTML = recent.map(w => {
+      const fClass = feelingColor[w.feeling] || 'pc-muted';
+      const driftTxt = typeof w.cardiacDriftPct === 'number' ? ` · Deriva ${w.cardiacDriftPct > 0 ? '+' : ''}${w.cardiacDriftPct}%` : '';
+      const resTxt = w.resistanceLevel ? `Niv. ${w.resistanceLevel}` : 'Sin niv.';
+      return `
+        <div class="p-2.5 rounded-xl pc-tile flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <div class="text-xs font-bold pc-text truncate">${w.session || 'Sesión'}</div>
+            <div class="text-[10px] pc-muted font-mono">${w.date}${w.avgBpm ? ` · ${w.avgBpm} BPM` : ''}${driftTxt}</div>
+          </div>
+          <div class="text-right shrink-0">
+            <div class="text-xs font-black font-mono pc-text">${resTxt}</div>
+            <div class="text-[10px] font-bold ${fClass}">${w.feeling || '—'}</div>
+          </div>
+        </div>
+      `;
+    }).join('');
+  }
+
+  renderWeightTrend() {
+    const chart = document.getElementById('weightTrendChart');
+    const summary = document.getElementById('weightTrendSummary');
+    if (!chart) return;
+
+    const weights = gamification.getWeightHistory();
+    if (weights.length === 0) {
+      if (summary) summary.textContent = 'Regístralo en tus días de descanso total';
+      chart.innerHTML = `<p class="text-[11px] pc-muted py-1">Aún no hay registros de peso.</p>`;
+      return;
+    }
+
+    const latest = weights[weights.length - 1];
+    const first = weights[0];
+    const diff = Number((latest.kg - first.kg).toFixed(1));
+    if (summary) {
+      const diffTxt = weights.length > 1 ? ` · ${diff > 0 ? '+' : ''}${diff} kg desde ${first.date.slice(5)}` : ` · ${latest.date}`;
+      summary.textContent = `Actual: ${latest.kg} kg${diffTxt}`;
+    }
+
+    if (weights.length === 1) {
+      chart.innerHTML = `<div class="text-xs font-mono font-bold pc-text py-1">${latest.kg} kg <span class="pc-muted font-normal">(${latest.date}) · Registra en el próximo descanso para ver la tendencia.</span></div>`;
+      return;
+    }
+
+    const slice = weights.slice(-10);
+    const minKg = Math.min(...slice.map(w => w.kg)) - 0.5;
+    const maxKg = Math.max(...slice.map(w => w.kg)) + 0.5;
+    const range = Math.max(1, maxKg - minKg);
+    const svgW = 300;
+    const svgH = 74;
+
+    const pts = slice.map((w, i) => {
+      const x = 16 + (i / (slice.length - 1)) * (svgW - 32);
+      const y = 54 - ((w.kg - minKg) / range) * 38;
+      return { x, y, kg: w.kg, date: w.date.slice(5) };
+    });
+
+    const polyPoints = pts.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+    const dots = pts.map((p, i) => `
+      <circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${i === pts.length - 1 ? 4 : 3}" fill="#FC5200" />
+      ${(i === 0 || i === pts.length - 1) ? `<text x="${p.x.toFixed(1)}" y="${(p.y - 7).toFixed(1)}" text-anchor="middle" style="fill:var(--pc-text)" font-size="9" font-weight="bold" font-family="monospace">${p.kg}</text>` : ''}
+      <text x="${p.x.toFixed(1)}" y="69" text-anchor="middle" style="fill:var(--pc-subtle)" font-size="8" font-family="monospace">${p.date}</text>
+    `).join('');
+
+    chart.innerHTML = `
+      <svg viewBox="0 0 ${svgW} ${svgH}" class="w-full h-20 overflow-visible">
+        <polyline fill="none" stroke="#FC5200" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" points="${polyPoints}" />
+        ${dots}
+      </svg>
+    `;
   }
 
   renderWeeklyVolumeChart() {
@@ -778,7 +929,7 @@ export class UIManager {
       const yCalidad = yFondo - calidadH;
 
       if (w.totalMinutes === 0) {
-        bars += `<rect x="${x.toFixed(1)}" y="74" width="${barW}" height="8" rx="4" fill="#E5E7EB" />`;
+        bars += `<rect x="${x.toFixed(1)}" y="74" width="${barW}" height="8" rx="4" style="fill:var(--pc-bar-idle)" />`;
       } else {
         if (fondoH > 0) {
           bars += `<rect x="${x.toFixed(1)}" y="${yFondo}" width="${barW}" height="${fondoH}" rx="4" fill="#10B981" />`;
@@ -786,15 +937,15 @@ export class UIManager {
         if (calidadH > 0) {
           bars += `<rect x="${x.toFixed(1)}" y="${yCalidad}" width="${barW}" height="${calidadH}" rx="4" fill="#FC5200" />`;
         }
-        bars += `<text x="${(x + barW / 2).toFixed(1)}" y="${Math.max(10, yCalidad - 4)}" text-anchor="middle" fill="#374151" font-size="9" font-weight="bold" font-family="monospace">${w.totalMinutes}m</text>`;
+        bars += `<text x="${(x + barW / 2).toFixed(1)}" y="${Math.max(10, yCalidad - 4)}" text-anchor="middle" style="fill:var(--pc-text)" font-size="9" font-weight="bold" font-family="monospace">${w.totalMinutes}m</text>`;
       }
 
-      bars += `<text x="${(x + barW / 2).toFixed(1)}" y="99" text-anchor="middle" fill="${idx === data.length - 1 ? '#FC5200' : '#9CA3AF'}" font-size="9" font-weight="${idx === data.length - 1 ? 'bold' : 'normal'}">${w.label}</text>`;
+      bars += `<text x="${(x + barW / 2).toFixed(1)}" y="99" text-anchor="middle" style="fill:${idx === data.length - 1 ? '#FC5200' : 'var(--pc-subtle)'}" font-size="9" font-weight="${idx === data.length - 1 ? 'bold' : 'normal'}">${w.label}</text>`;
     });
 
     container.innerHTML = `
       <svg viewBox="0 0 ${svgW} ${svgH}" class="w-full h-28 overflow-visible">
-        <line x1="0" y1="82" x2="${svgW}" y2="82" stroke="#E5E7EB" stroke-width="1" />
+        <line x1="0" y1="82" x2="${svgW}" y2="82" style="stroke:var(--pc-border)" stroke-width="1" />
         ${bars}
       </svg>
     `;
@@ -894,7 +1045,6 @@ export class UIManager {
   renderProfileView() {
     try {
       const stats = gamification.getStats() || {};
-      const prog = trainingTracker.getCurrentProgress();
 
       const streakEl = document.getElementById('statStreak');
       if (streakEl) streakEl.textContent = stats.streak || 0;
@@ -919,7 +1069,7 @@ export class UIManager {
       const progressBar = document.getElementById('rankProgressBar');
       if (progressBar) progressBar.style.width = `${rank.progress}%`;
 
-      this.renderAchievements(prog.currentWeek);
+      this.renderAchievements();
 
       const hr = gamification.getMaxHR();
       const maxHrInput = document.getElementById('maxHrInput');
@@ -932,12 +1082,12 @@ export class UIManager {
     }
   }
 
-  renderAchievements(currentWeek) {
+  renderAchievements() {
     const grid = document.getElementById('achievementsGrid');
     const badge = document.getElementById('achievementsCountBadge');
     if (!grid) return;
 
-    const list = gamification.getAchievements(currentWeek);
+    const list = gamification.getAchievements();
     const unlockedCount = list.filter(a => a.unlocked).length;
     if (badge) badge.textContent = `${unlockedCount} / ${list.length}`;
 
@@ -1034,14 +1184,14 @@ export class UIManager {
       const isToday = (now.getDate() === d && now.getMonth() === m && now.getFullYear() === y);
       const hasWorkout = ws.length > 0;
 
-      let dotStyle = 'background:#F3F4F6; color:#6B7280;';
+      let dotStyle = 'background:var(--pc-tile); color:var(--pc-muted);';
       if (hasWorkout) {
-        dotStyle = 'background:#FC5200; color:#FFFFFF; box-shadow:0 0 0 3px #FFF1EB;';
+        dotStyle = 'background:#FC5200; color:#FFFFFF; box-shadow:0 0 0 3px var(--pc-orange-soft);';
       } else if (isToday) {
-        dotStyle = 'background:#FFF1EB; color:#FC5200; border:1px solid #FC5200;';
+        dotStyle = 'background:var(--pc-orange-soft); color:#FC5200; border:1px solid #FC5200;';
       }
       if (isSelected) {
-        dotStyle += ' box-shadow:0 0 0 2px #111827;';
+        dotStyle += ' box-shadow:0 0 0 2px var(--pc-cal-ring);';
       }
 
       cells.push(`
@@ -1084,21 +1234,27 @@ export class UIManager {
     }
 
     const itemsHtml = workouts.map(w => {
-      const phaseBadge = w.phaseName || (w.phaseId ? w.phaseId.toUpperCase() : (w.level || 'Fase 1'));
+      const tagBadge = w.dayName || (w.category ? w.category.toUpperCase() : 'Bici');
       const hrText = w.avgBpm ? ` · ❤️ ${w.avgBpm} BPM` : '';
-      const compText = typeof w.targetCompliancePct === 'number' ? ` · <span class="pc-emerald font-bold">${w.targetCompliancePct}% en zona</span>` : '';
+      const compText = typeof w.targetCompliancePct === 'number' ? ` · <span class="pc-emerald font-bold">${w.targetCompliancePct}% zona</span>` : '';
+      const driftText = typeof w.cardiacDriftPct === 'number' ? ` · Deriva ${w.cardiacDriftPct > 0 ? '+' : ''}${w.cardiacDriftPct}%` : '';
+      const extraMeta = [
+        w.resistanceLevel ? `Niv. ${w.resistanceLevel}` : '',
+        w.feeling || ''
+      ].filter(Boolean).join(' · ');
       const xpText = w.earnedXP ? `<span class="text-[#FC5200] font-bold font-mono">+${w.earnedXP} XP</span>` : '';
 
       return `
         <div class="p-2.5 rounded-xl pc-card last:mb-0 mb-1.5">
           <div class="flex items-center justify-between mb-1">
             <span class="font-bold pc-text text-xs truncate mr-2">${w.session || 'Sesión de Ciclismo'}</span>
-            <span class="px-2 py-0.5 rounded-full text-[9px] font-bold pc-pill-orange-soft shrink-0">${phaseBadge}</span>
+            <span class="px-2 py-0.5 rounded-full text-[9px] font-bold pc-pill-orange-soft shrink-0">${tagBadge}</span>
           </div>
           <div class="flex items-center justify-between text-[11px] pc-muted font-mono">
-            <span>⏱️ ${w.durationMinutes || 0} min${hrText}${compText}</span>
+            <span>⏱️ ${w.durationMinutes || 0}m${hrText}${compText}${driftText}</span>
             ${xpText}
           </div>
+          ${extraMeta ? `<div class="text-[10px] pc-muted mt-1 font-semibold">${extraMeta}</div>` : ''}
         </div>
       `;
     }).join('');

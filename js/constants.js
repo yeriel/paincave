@@ -3,6 +3,7 @@
  */
 
 export const DEFAULT_MAX_HR = 189;
+export const XP_PER_SECOND = 0.12;
 
 export const RANKS = [
   { max: 2500, title: "Novato" },
@@ -12,26 +13,6 @@ export const RANKS = [
   { max: 90000, title: "Élite" },
   { max: Infinity, title: "Pro" }
 ];
-
-export const LEVEL_XP_MULTIPLIERS = {
-  fase1: 0.10,
-  fase2: 0.12,
-  fase3: 0.14,
-  principiante: 0.10,
-  amateur: 0.11,
-  elite: 0.12,
-  pro: 0.13
-};
-
-export const LEVEL_NAMES = {
-  fase1: "Fase 1",
-  fase2: "Fase 2",
-  fase3: "Fase 3",
-  principiante: "Principiante",
-  amateur: "Amateur",
-  elite: "Élite",
-  pro: "Pro"
-};
 
 export const ZONE_COLORS = {
   1: "#3b82f6",   // Azul (Z1 Recuperación < 60%)
@@ -52,9 +33,6 @@ export const ZONE_LABELS = {
   5: "Z5 VO2"
 };
 
-/**
- * Límites en BPM para una zona dada y FC Máx.
- */
 export function getZoneBpmBounds(zone, maxHr = DEFAULT_MAX_HR) {
   const hr = maxHr || DEFAULT_MAX_HR;
   const z = typeof zone === 'string' ? zone.trim().toUpperCase() : String(zone);
@@ -71,9 +49,6 @@ export function getZoneBpmBounds(zone, maxHr = DEFAULT_MAX_HR) {
   }
 }
 
-/**
- * Texto legible del rango BPM para mostrar en el cockpit y tablas.
- */
 export function getZoneBpmRange(zone, maxHr = DEFAULT_MAX_HR) {
   const hr = maxHr || DEFAULT_MAX_HR;
   const z = typeof zone === 'string' ? zone.trim().toUpperCase() : String(zone);
@@ -90,10 +65,6 @@ export function getZoneBpmRange(zone, maxHr = DEFAULT_MAX_HR) {
   return '—';
 }
 
-/**
- * Clasifica una lectura de BPM en una zona fisiológica.
- * Si el bloque objetivo es Sweet Spot y el pulso está en 83-88%, prioriza 'SS'.
- */
 export function classifyBpmZone(bpm, maxHr = DEFAULT_MAX_HR, targetZone = null) {
   const hr = maxHr || DEFAULT_MAX_HR;
   const pct = bpm / hr;
@@ -108,9 +79,6 @@ export function classifyBpmZone(bpm, maxHr = DEFAULT_MAX_HR, targetZone = null) 
   return '5';
 }
 
-/**
- * Formatea una fecha local como YYYY-MM-DD sin desfase UTC.
- */
 export function formatLocalDateISO(date = new Date()) {
   const d = new Date(date);
   const year = d.getFullYear();
@@ -121,11 +89,11 @@ export function formatLocalDateISO(date = new Date()) {
 
 export const ACHIEVEMENTS = [
   { id: 'first_ride', title: 'Primer Rodaje', desc: 'Completa tu primera sesión', icon: 'ti-bike' },
-  { id: 'week_3', title: 'Ciclo Activo', desc: '3+ sesiones en una semana', icon: 'ti-calendar-check' },
-  { id: 'z2_5h', title: 'Base Aeróbica', desc: '5h+ acumuladas en Zona 2 / Fondo', icon: 'ti-wind' },
+  { id: 'week_3', title: 'Semana Activa', desc: '3+ sesiones en una semana', icon: 'ti-calendar-check' },
+  { id: 'z2_5h', title: 'Base Aeróbica', desc: '5h+ acumuladas en Zona 2', icon: 'ti-wind' },
   { id: 'ss_3', title: 'Motor Sweet Spot', desc: '3+ sesiones de Sweet Spot', icon: 'ti-flame' },
   { id: 'ble_5', title: 'Datos Reales', desc: '5+ sesiones con pulsómetro BLE', icon: 'ti-heart-rate-monitor' },
   { id: 'streak_4', title: 'Racha de Hierro', desc: '4+ semanas seguidas entrenando', icon: 'ti-award' },
-  { id: 'phase1_done', title: 'Fase 1 Superada', desc: 'Alcanza la Semana 5 del plan', icon: 'ti-flag' },
-  { id: 'plan_12w', title: 'Bloque 12 Semanas', desc: 'Alcanza la Semana 12 del plan', icon: 'ti-trophy' }
+  { id: 'sessions_20', title: 'Constancia', desc: '20+ sesiones registradas', icon: 'ti-flag' },
+  { id: 'hours_25', title: 'Motor 25h', desc: '25+ horas acumuladas en bici', icon: 'ti-trophy' }
 ];
