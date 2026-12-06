@@ -133,7 +133,7 @@ object GpxParser {
                 val pLon = prevLon
                 if (pLat != null && pLon != null) {
                     val seg = haversineMeters(pLat, pLon, lat, lon)
-                    if (seg in 1.5..500.0) {
+                    if (seg in 1.5..25_000.0) {
                         trackDistanceM += seg
                     }
                 }
