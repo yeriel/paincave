@@ -125,6 +125,8 @@ object TrainingLoadCalculator {
         val currentCtl = latest?.ctl ?: 0.0
         val currentAtl = latest?.atl ?: 0.0
         val currentTsb = latest?.tsb ?: 0.0
+        val ctl14dAgo = visible.getOrNull((visible.size - 15).coerceAtLeast(0))?.ctl ?: 0.0
+        val ctlDelta14d = ((currentCtl - ctl14dAgo) * 10.0).roundToInt() / 10.0
 
         val weekStart = today.minusDays(6)
         val weeklyTrimp = trimpByDate.entries
@@ -135,20 +137,35 @@ object TrainingLoadCalculator {
             currentCtl = currentCtl,
             currentAtl = currentAtl,
             currentTsb = currentTsb,
+            ctlDelta14d = ctlDelta14d,
             formLabel = formLabelFor(currentTsb, currentCtl),
+            formAdvice = formAdviceFor(currentTsb, currentCtl),
             weeklyTrimp = (weeklyTrimp * 10.0).roundToInt() / 10.0,
             series = visible
         )
     }
 
     fun formLabelFor(tsb: Double, ctl: Double): String {
-        if (ctl < 3.0) return "Inicio de base"
+        if (ctl < 3.0) return "Construyendo base"
         return when {
-            tsb > 15.0 -> "Fresco / Pico"
+            tsb > 15.0 -> "Muy fresco / Pico"
             tsb >= 5.0 -> "Recuperado"
             tsb >= -10.0 -> "Zona Óptima"
             tsb >= -25.0 -> "Carga Productiva"
             else -> "Alta Fatiga"
+        }
+    }
+
+    fun formAdviceFor(tsb: Double, ctl: Double): String {
+        if (ctl < 3.0) {
+            return "Completa 3 o 4 sesiones para calibrar tu curva de nivel físico y fatiga."
+        }
+        return when {
+            tsb > 15.0 -> "Piernas muy descansadas: excelente momento para atacar un PR (ej. San Cristóbal) o subir el volumen."
+            tsb >= 5.0 -> "Estás bien recuperado: día ideal para una sesión exigente de Sweet Spot, Umbral o salida fuerte."
+            tsb >= -10.0 -> "Equilibrio ideal entre esfuerzo y descanso. Mantén tu ciclo rotativo tal como está."
+            tsb >= -25.0 -> "Estás acumulando buena carga para mejorar nivel. Respeta tu próximo Día de Descanso para asimilarla."
+            else -> "Mucha fatiga reciente: prioriza dormir bien, descansar o hacer un rodaje suave en Z1/Z2."
         }
     }
 

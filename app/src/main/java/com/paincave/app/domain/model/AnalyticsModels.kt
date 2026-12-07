@@ -12,7 +12,9 @@ data class FitnessSummary(
     val currentCtl: Double,
     val currentAtl: Double,
     val currentTsb: Double,
+    val ctlDelta14d: Double = 0.0,
     val formLabel: String,
+    val formAdvice: String = "",
     val weeklyTrimp: Double,
     val series: List<DailyLoadPoint>
 )
