@@ -66,14 +66,16 @@ class WorkoutForegroundService : Service() {
         when (intent?.action) {
             ACTION_START -> {
                 val notification = buildNotification("Pain Cave", "Sesión en curso", false)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                    startForeground(
-                        NOTIFICATION_ID,
-                        notification,
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH
-                    )
-                } else {
-                    startForeground(NOTIFICATION_ID, notification)
+                runCatching {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                        startForeground(
+                            NOTIFICATION_ID,
+                            notification,
+                            ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                        )
+                    } else {
+                        startForeground(NOTIFICATION_ID, notification)
+                    }
                 }
             }
             ACTION_UPDATE -> {
