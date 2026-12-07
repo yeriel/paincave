@@ -337,20 +337,22 @@ private fun CycleEditorTab(
                         editableDays = editableDays + CycleDayConfig(nextIdx, "Descanso Total", null, isRestDay = true)
                     },
                     modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(12.dp)
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp)
                 ) {
                     Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("Añadir Día")
+                    Text("Añadir Día", maxLines = 1)
                 }
 
                 Button(
                     onClick = { onSaveCycle(editableDays) },
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = StravaOrange)
                 ) {
-                    Text("Guardar Ciclo", fontWeight = FontWeight.Bold)
+                    Text("Guardar Ciclo", fontWeight = FontWeight.Bold, maxLines = 1)
                 }
             }
         }
@@ -453,48 +455,62 @@ private fun SingleRoutineEditor(
 
             itemsIndexed(steps) { idx, step ->
                 AthleticCard(onClick = { editingStepIdx = idx }) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                ZonePill(step.targetZone)
-                                Text(step.name, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = palette.textPrimary)
-                            }
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            ZonePill(step.targetZone)
+                            Text(
+                                step.name,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.sp,
+                                color = palette.textPrimary,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
                             Text(
                                 "${step.durationSec / 60}m ${step.durationSec % 60}s · ${step.cadenceLabel} · ${step.posture.label}",
                                 color = palette.textSecondary,
                                 fontSize = 12.sp,
-                                fontFamily = FontFamily.Monospace
+                                fontFamily = FontFamily.Monospace,
+                                modifier = Modifier.weight(1f)
                             )
-                        }
-                        Row {
-                            IconButton(
-                                enabled = idx > 0,
-                                onClick = {
-                                    steps = steps.toMutableList().also { list ->
-                                        val tmp = list[idx - 1]
-                                        list[idx - 1] = list[idx]
-                                        list[idx] = tmp
-                                    }
-                                }
-                            ) { Icon(Icons.Rounded.ArrowUpward, contentDescription = "Subir", modifier = Modifier.size(18.dp)) }
-                            IconButton(
-                                enabled = idx < steps.lastIndex,
-                                onClick = {
-                                    steps = steps.toMutableList().also { list ->
-                                        val tmp = list[idx + 1]
-                                        list[idx + 1] = list[idx]
-                                        list[idx] = tmp
-                                    }
-                                }
-                            ) { Icon(Icons.Rounded.ArrowDownward, contentDescription = "Bajar", modifier = Modifier.size(18.dp)) }
-                            if (steps.size > 1) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                                 IconButton(
-                                    onClick = { steps = steps.toMutableList().also { it.removeAt(idx) } }
-                                ) { Icon(Icons.Rounded.Delete, contentDescription = "Borrar", tint = palette.danger, modifier = Modifier.size(18.dp)) }
+                                    enabled = idx > 0,
+                                    modifier = Modifier.size(34.dp),
+                                    onClick = {
+                                        steps = steps.toMutableList().also { list ->
+                                            val tmp = list[idx - 1]
+                                            list[idx - 1] = list[idx]
+                                            list[idx] = tmp
+                                        }
+                                    }
+                                ) { Icon(Icons.Rounded.ArrowUpward, contentDescription = "Subir", modifier = Modifier.size(18.dp)) }
+                                IconButton(
+                                    enabled = idx < steps.lastIndex,
+                                    modifier = Modifier.size(34.dp),
+                                    onClick = {
+                                        steps = steps.toMutableList().also { list ->
+                                            val tmp = list[idx + 1]
+                                            list[idx + 1] = list[idx]
+                                            list[idx] = tmp
+                                        }
+                                    }
+                                ) { Icon(Icons.Rounded.ArrowDownward, contentDescription = "Bajar", modifier = Modifier.size(18.dp)) }
+                                if (steps.size > 1) {
+                                    IconButton(
+                                        modifier = Modifier.size(34.dp),
+                                        onClick = { steps = steps.toMutableList().also { it.removeAt(idx) } }
+                                    ) { Icon(Icons.Rounded.Delete, contentDescription = "Borrar", tint = palette.danger, modifier = Modifier.size(18.dp)) }
+                                }
                             }
                         }
                     }
@@ -608,19 +624,23 @@ private fun StepEditDialog(
                 }
 
                 Text("Zona objetivo", fontSize = 12.sp, color = palette.textSecondary)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                    ZoneType.entries.forEach { z ->
-                        val active = zone == z
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(if (active) StravaOrange else palette.surfaceElevated)
-                                .clickable { zone = z }
-                                .padding(vertical = 7.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(z.shortLabel, color = if (active) Color.White else palette.textPrimary, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ZoneType.entries.chunked(3).forEach { rowZones ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            rowZones.forEach { z ->
+                                val active = zone == z
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(if (active) StravaOrange else palette.surfaceElevated)
+                                        .clickable { zone = z }
+                                        .padding(vertical = 9.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(z.shortLabel, color = if (active) Color.White else palette.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                                }
+                            }
                         }
                     }
                 }

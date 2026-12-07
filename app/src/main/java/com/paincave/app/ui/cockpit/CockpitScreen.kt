@@ -16,6 +16,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -238,15 +239,30 @@ fun CockpitScreen(
             )
         }
 
-        // 2) Center Circular Timer + Phase Name + Posture Badge
+        // 2) Center Phase Header + Circular Timer + 3 Handlebar Metrics
         Column(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            // Full-width phase title so it never collides with the circular ring
+            Text(
+                text = step.name,
+                color = palette.textPrimary,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.ExtraBold,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp)
+            )
+
+            val timeText = formatDurationSec(sessionState.stepRemainingSec)
             Box(
                 contentAlignment = Alignment.Center,
-                modifier = Modifier.size(216.dp)
+                modifier = Modifier.size(204.dp)
             ) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val strokeW = 12.dp.toPx()
@@ -277,33 +293,25 @@ fun CockpitScreen(
                         modifier = Modifier
                             .clip(CircleShape)
                             .background(zoneColor.copy(alpha = 0.18f))
-                            .padding(horizontal = 10.dp, vertical = 3.dp)
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
                     ) {
                         Text(
                             text = if (isPaused) "EN PAUSA" else step.posture.label.uppercase(),
                             color = if (isPaused) palette.warning else zoneColor,
-                            fontSize = 11.sp,
+                            fontSize = 10.sp,
                             fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = 0.7.sp
+                            letterSpacing = 0.7.sp,
+                            maxLines = 1
                         )
                     }
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(6.dp))
                     Text(
-                        text = formatDurationSec(sessionState.stepRemainingSec),
+                        text = timeText,
                         color = palette.textPrimary,
-                        fontSize = 48.sp,
+                        fontSize = if (timeText.length > 5) 36.sp else 46.sp,
                         fontWeight = FontWeight.Black,
-                        fontFamily = FontFamily.Monospace
-                    )
-                    Text(
-                        text = step.name,
-                        color = palette.textSecondary,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        textAlign = TextAlign.Center,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 18.dp)
+                        fontFamily = FontFamily.Monospace,
+                        maxLines = 1
                     )
                 }
             }
@@ -311,7 +319,7 @@ fun CockpitScreen(
             // 3) EXACTLY 3 ESSENTIAL HANDLEBAR METRICS (No RPE tile!)
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 // Tile 1: Cadence + Visual Pacer
                 CockpitMetricTile(
@@ -324,7 +332,8 @@ fun CockpitScreen(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(8.dp)
+                                .padding(horizontal = 4.dp)
+                                .height(7.dp)
                                 .clip(CircleShape)
                                 .background(palette.surfaceInput)
                         ) {
@@ -338,10 +347,16 @@ fun CockpitScreen(
                 )
 
                 // Tile 2: Target Zone + Dynamic BPM Range
+                val bounds = zoneConfig.boundsFor(step.targetZone)
+                val compactRange = if (step.targetZone == com.paincave.app.domain.model.ZoneType.Z1 && bounds.minBpm <= 0) {
+                    "< ${bounds.maxBpm + 1} bpm"
+                } else {
+                    "${bounds.minBpm}–${bounds.maxBpm} bpm"
+                }
                 CockpitMetricTile(
                     title = "OBJETIVO",
                     value = step.targetZone.shortLabel,
-                    subtitle = zoneConfig.rangeLabel(step.targetZone),
+                    subtitle = compactRange,
                     accent = zoneColor,
                     modifier = Modifier.weight(1f)
                 )
@@ -354,10 +369,10 @@ fun CockpitScreen(
                     HrZoneStatus.NO_SIGNAL -> palette.textMuted
                 }
                 val hrSub = when (hrStatus) {
-                    HrZoneStatus.IN_ZONE -> "✓ En zona"
-                    HrZoneStatus.HIGH -> "↑ Alto"
-                    HrZoneStatus.LOW -> "↓ Bajo"
-                    HrZoneStatus.NO_SIGNAL -> "Conectar BLE"
+                    HrZoneStatus.IN_ZONE -> "En zona ✓"
+                    HrZoneStatus.HIGH -> "Alto ↑"
+                    HrZoneStatus.LOW -> "Bajo ↓"
+                    HrZoneStatus.NO_SIGNAL -> "Conectar"
                 }
                 CockpitMetricTile(
                     title = "PULSO BLE",
@@ -382,26 +397,37 @@ fun CockpitScreen(
 
             // Next block preview
             sessionState.nextStep?.let { next ->
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
                         .background(palette.surface)
                         .border(1.dp, palette.border, RoundedCornerShape(12.dp))
                         .padding(horizontal = 14.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Text("SIGUIENTE BLOQUE", color = palette.textMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.7.sp)
-                        Text(next.name, color = palette.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            "${formatDurationSec(next.durationSec)} · ${next.targetZone.shortLabel} · ${next.cadenceRpm} RPM",
+                            color = next.targetZone.composeColor(),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace,
+                            maxLines = 1
+                        )
                     }
                     Text(
-                        "${formatDurationSec(next.durationSec)} · ${next.targetZone.shortLabel} · ${next.cadenceRpm} RPM",
-                        color = next.targetZone.composeColor(),
-                        fontSize = 12.sp,
+                        next.name,
+                        color = palette.textPrimary,
+                        fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -418,15 +444,16 @@ fun CockpitScreen(
                 modifier = Modifier.weight(1f)
             ) {
                 Icon(Icons.Rounded.FastRewind, contentDescription = "-15s", tint = palette.textPrimary, modifier = Modifier.size(20.dp))
-                Text("-15s", color = palette.textSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Text("-15s", color = palette.textSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
             }
 
             Button(
                 onClick = onTogglePause,
                 modifier = Modifier
-                    .weight(1.8f)
+                    .weight(1.7f)
                     .height(56.dp),
                 shape = RoundedCornerShape(16.dp),
+                contentPadding = PaddingValues(horizontal = 10.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = if (isPaused) palette.positive else StravaOrange,
                     contentColor = Color.White
@@ -435,10 +462,10 @@ fun CockpitScreen(
                 Icon(
                     imageVector = if (isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
                     contentDescription = null,
-                    modifier = Modifier.size(26.dp)
+                    modifier = Modifier.size(22.dp)
                 )
-                Spacer(Modifier.width(6.dp))
-                Text(if (isPaused) "Reanudar" else "Pausar", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
+                Spacer(Modifier.width(5.dp))
+                Text(if (isPaused) "Seguir" else "Pausar", fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, maxLines = 1)
             }
 
             CockpitControlButton(
@@ -446,7 +473,7 @@ fun CockpitScreen(
                 modifier = Modifier.weight(1f)
             ) {
                 Icon(Icons.Rounded.FastForward, contentDescription = "+15s", tint = palette.textPrimary, modifier = Modifier.size(20.dp))
-                Text("+15s", color = palette.textSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Text("+15s", color = palette.textSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
             }
 
             CockpitControlButton(
@@ -454,7 +481,7 @@ fun CockpitScreen(
                 modifier = Modifier.weight(1f)
             ) {
                 Icon(Icons.Rounded.SkipNext, contentDescription = "Saltar", tint = palette.textPrimary, modifier = Modifier.size(20.dp))
-                Text("Saltar", color = palette.textSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Text("Saltar", color = palette.textSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold, maxLines = 1)
             }
         }
     }
@@ -504,7 +531,7 @@ private fun CockpitMetricTile(
             .clip(RoundedCornerShape(16.dp))
             .background(palette.surface)
             .border(1.dp, palette.border, RoundedCornerShape(16.dp))
-            .padding(horizontal = 10.dp, vertical = 14.dp),
+            .padding(horizontal = 6.dp, vertical = 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
@@ -513,14 +540,16 @@ private fun CockpitMetricTile(
             color = palette.textMuted,
             fontSize = 10.sp,
             fontWeight = FontWeight.Bold,
-            letterSpacing = 0.7.sp
+            letterSpacing = 0.5.sp,
+            maxLines = 1
         )
         Text(
             text = value,
             color = accent,
-            fontSize = 30.sp,
+            fontSize = 26.sp,
             fontWeight = FontWeight.Black,
-            fontFamily = FontFamily.Monospace
+            fontFamily = FontFamily.Monospace,
+            maxLines = 1
         )
         Text(
             text = subtitle,
@@ -613,14 +642,15 @@ private fun SessionSummaryScreen(
                             .background(if (active) palette.accentSoft else palette.surface)
                             .border(1.dp, if (active) StravaOrange else palette.border, RoundedCornerShape(12.dp))
                             .clickable { feeling = f }
-                            .padding(vertical = 12.dp),
+                            .padding(horizontal = 4.dp, vertical = 12.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             f.label,
                             color = if (active) StravaOrange else palette.textPrimary,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp
+                            fontSize = 12.sp,
+                            maxLines = 1
                         )
                     }
                 }

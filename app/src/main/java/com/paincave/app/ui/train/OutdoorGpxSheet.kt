@@ -156,8 +156,9 @@ fun OutdoorGpxSheet(
                 Icon(Icons.Rounded.FileUpload, contentDescription = null, tint = StravaOrange, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    if (parsedGpx != null) "Cambiar archivo .GPX" else "Seleccionar archivo .GPX (Mi Fitness)",
-                    fontWeight = FontWeight.Bold
+                    if (parsedGpx != null) "Cambiar archivo .GPX" else "Importar archivo .GPX",
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
                 )
             }
 
@@ -210,30 +211,20 @@ fun OutdoorGpxSheet(
                 }
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    label = { Text("Título") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1.4f),
-                    shape = RoundedCornerShape(12.dp)
-                )
-                OutlinedTextField(
-                    value = dateStr,
-                    onValueChange = { dateStr = it },
-                    label = { Text("Fecha") },
-                    singleLine = true,
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(12.dp)
-                )
-            }
+            OutlinedTextField(
+                value = title,
+                onValueChange = { title = it },
+                label = { Text("Título de la salida") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp)
+            )
 
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                 OutlinedTextField(
                     value = durationStr,
                     onValueChange = { durationStr = it.filter { ch -> ch.isDigit() } },
-                    label = { Text("Minutos *") },
+                    label = { Text("Duración (min) *", maxLines = 1) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.weight(1f),
@@ -242,18 +233,29 @@ fun OutdoorGpxSheet(
                 OutlinedTextField(
                     value = distanceStr,
                     onValueChange = { distanceStr = it },
-                    label = { Text("Km") },
+                    label = { Text("Distancia (km)", maxLines = 1) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(12.dp)
                 )
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                 OutlinedTextField(
                     value = climbStr,
                     onValueChange = { climbStr = it },
-                    label = { Text("Desnivel +m") },
+                    label = { Text("Desnivel (+m)", maxLines = 1) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(12.dp)
+                )
+                OutlinedTextField(
+                    value = dateStr,
+                    onValueChange = { dateStr = it },
+                    label = { Text("Fecha", maxLines = 1) },
+                    singleLine = true,
                     modifier = Modifier.weight(1f),
                     shape = RoundedCornerShape(12.dp)
                 )
@@ -263,7 +265,7 @@ fun OutdoorGpxSheet(
                 OutlinedTextField(
                     value = avgBpmStr,
                     onValueChange = { avgBpmStr = it.filter { ch -> ch.isDigit() } },
-                    label = { Text("FC Media (opcional)") },
+                    label = { Text("FC Media (opc.)", maxLines = 1) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.weight(1f),
@@ -272,7 +274,7 @@ fun OutdoorGpxSheet(
                 OutlinedTextField(
                     value = maxBpmStr,
                     onValueChange = { maxBpmStr = it.filter { ch -> ch.isDigit() } },
-                    label = { Text("FC Máx (opcional)") },
+                    label = { Text("FC Máx (opc.)", maxLines = 1) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.weight(1f),
@@ -316,14 +318,15 @@ fun OutdoorGpxSheet(
                             .background(if (active) palette.accentSoft else palette.surfaceElevated)
                             .border(1.dp, if (active) StravaOrange else palette.border, RoundedCornerShape(10.dp))
                             .clickable { feeling = f }
-                            .padding(vertical = 9.dp),
+                            .padding(horizontal = 4.dp, vertical = 10.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
                             f.label,
                             color = if (active) StravaOrange else palette.textSecondary,
                             fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
                         )
                     }
                 }

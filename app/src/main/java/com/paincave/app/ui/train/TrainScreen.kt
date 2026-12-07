@@ -291,24 +291,28 @@ fun TrainScreen(
             ) {
                 OutlinedButton(
                     onClick = onOpenOutdoorGpx,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(46.dp),
                     shape = RoundedCornerShape(14.dp),
-                    contentPadding = PaddingValues(vertical = 12.dp, horizontal = 12.dp)
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
                 ) {
                     Icon(Icons.Rounded.Terrain, contentDescription = null, tint = palette.positive, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Salida GPX", color = palette.textPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    Text("Salida GPX", color = palette.textPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1)
                 }
 
                 OutlinedButton(
                     onClick = onOpenRoutineEditor,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(46.dp),
                     shape = RoundedCornerShape(14.dp),
-                    contentPadding = PaddingValues(vertical = 12.dp, horizontal = 12.dp)
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
                 ) {
                     Icon(Icons.Rounded.EditCalendar, contentDescription = null, tint = StravaOrange, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("Editar Plan", color = palette.textPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    Text("Editar Plan", color = palette.textPrimary, fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1)
                 }
             }
         }
@@ -456,13 +460,13 @@ private fun ActiveTodayHeroCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     DurationToggleChip(
-                        label = "${routine.totalMinutes} min (Base)",
+                        label = "${routine.totalMinutes} min · Base",
                         selected = !useExtended,
                         modifier = Modifier.weight(1f),
                         onClick = { onToggleExtended(false) }
                     )
                     DurationToggleChip(
-                        label = "${routine.extendedMinutes} min (Extendido)",
+                        label = "${routine.extendedMinutes} min · Extra",
                         selected = useExtended,
                         modifier = Modifier.weight(1f),
                         onClick = { onToggleExtended(true) }
@@ -544,7 +548,7 @@ private fun RestDayHeroCard(
                 OutlinedTextField(
                     value = weightInput,
                     onValueChange = { weightInput = it },
-                    label = { Text("Peso hoy (kg)") },
+                    label = { Text("Peso (kg)", maxLines = 1) },
                     leadingIcon = { Icon(Icons.Rounded.MonitorWeight, contentDescription = null) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
@@ -557,9 +561,10 @@ private fun RestDayHeroCard(
                     },
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.height(54.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = StravaOrange)
                 ) {
-                    Text(if (todayWeightKg != null) "Actualizar" else "Guardar", fontWeight = FontWeight.Bold)
+                    Text(if (todayWeightKg != null) "Guardar" else "Guardar", fontWeight = FontWeight.Bold, maxLines = 1)
                 }
             }
 
@@ -591,32 +596,30 @@ private fun RoutineCatalogCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.Top
             ) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = routine.name,
-                            color = palette.textPrimary,
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        if (isToday) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(palette.accentSoft)
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
-                            ) {
-                                Text("HOY", color = StravaOrange, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
-                            }
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    if (isToday) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(palette.accentSoft)
+                                .padding(horizontal = 7.dp, vertical = 2.dp)
+                        ) {
+                            Text("SESIÓN DE HOY", color = StravaOrange, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
                         }
                     }
+                    Text(
+                        text = routine.name,
+                        color = palette.textPrimary,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
                     Text(
                         text = routine.subtitle,
                         color = palette.textSecondary,
                         fontSize = 12.sp,
+                        lineHeight = 16.sp,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -678,16 +681,18 @@ private fun RoutineCatalogCard(
                         onClick = { onStartVariant(false) },
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = StravaOrange)
                     ) {
-                        Text("Iniciar ${routine.totalMinutes}m", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        Text("Iniciar ${routine.totalMinutes}m", fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1)
                     }
                     OutlinedButton(
                         onClick = { onStartVariant(true) },
                         modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(10.dp)
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)
                     ) {
-                        Text("Iniciar ${routine.extendedMinutes}m", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        Text("Iniciar ${routine.extendedMinutes}m", fontWeight = FontWeight.Bold, fontSize = 13.sp, maxLines = 1)
                     }
                 }
             }
@@ -729,14 +734,15 @@ private fun DurationToggleChip(
             .background(if (selected) palette.accentSoft else palette.surfaceElevated)
             .border(1.dp, if (selected) StravaOrange else palette.border, RoundedCornerShape(10.dp))
             .clickable(onClick = onClick)
-            .padding(vertical = 9.dp),
+            .padding(horizontal = 8.dp, vertical = 11.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = label,
             color = if (selected) StravaOrange else palette.textSecondary,
             fontSize = 12.sp,
-            fontWeight = FontWeight.Bold
+            fontWeight = FontWeight.Bold,
+            maxLines = 1
         )
     }
 }

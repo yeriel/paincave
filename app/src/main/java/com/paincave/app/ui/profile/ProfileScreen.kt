@@ -195,7 +195,7 @@ fun ProfileScreen(
                         OutlinedTextField(
                             value = maxHrStr,
                             onValueChange = { maxHrStr = it.filter { c -> c.isDigit() } },
-                            label = { Text("FC Máx (BPM)") },
+                            label = { Text("FC Máxima", maxLines = 1) },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             modifier = Modifier.weight(1f),
@@ -204,7 +204,7 @@ fun ProfileScreen(
                         OutlinedTextField(
                             value = restHrStr,
                             onValueChange = { restHrStr = it.filter { c -> c.isDigit() } },
-                            label = { Text("FC Reposo (BPM)") },
+                            label = { Text("FC Reposo", maxLines = 1) },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             modifier = Modifier.weight(1f),
@@ -212,32 +212,53 @@ fun ProfileScreen(
                         )
                     }
 
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         ZoneType.entries.forEach { zone ->
                             val b = previewConfig.boundsFor(zone)
-                            Row(
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(palette.surfaceElevated)
-                                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    ZonePill(zone)
-                                    Text(zone.label.substringAfter("· "), color = palette.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        ZonePill(zone)
+                                        Text(
+                                            zone.label.substringAfter("· "),
+                                            color = palette.textPrimary,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1
+                                        )
+                                    }
+                                    if (!showCustomBounds) {
+                                        Text(
+                                            previewConfig.rangeLabel(zone),
+                                            color = palette.textSecondary,
+                                            fontSize = 12.sp,
+                                            fontFamily = FontFamily.Monospace,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1
+                                        )
+                                    }
                                 }
-                                if (!showCustomBounds) {
-                                    Text(
-                                        previewConfig.rangeLabel(zone),
-                                        color = palette.textSecondary,
-                                        fontSize = 12.sp,
-                                        fontFamily = FontFamily.Monospace,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                } else {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                if (showCustomBounds) {
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
                                         var minTxt by remember(zone, b.minBpm) { mutableStateOf(b.minBpm.toString()) }
                                         var maxTxt by remember(zone, b.maxBpm) { mutableStateOf(b.maxBpm.toString()) }
                                         OutlinedTextField(
@@ -249,11 +270,12 @@ fun ProfileScreen(
                                                     customZones = customZones + (zone.code to ZoneRange(n, b.maxBpm))
                                                 }
                                             },
+                                            label = { Text("Mín BPM", maxLines = 1) },
                                             singleLine = true,
                                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                            modifier = Modifier.width(64.dp)
+                                            modifier = Modifier.weight(1f),
+                                            shape = RoundedCornerShape(10.dp)
                                         )
-                                        Text("-", color = palette.textMuted)
                                         OutlinedTextField(
                                             value = maxTxt,
                                             onValueChange = { v ->
@@ -263,9 +285,11 @@ fun ProfileScreen(
                                                     customZones = customZones + (zone.code to ZoneRange(b.minBpm, n))
                                                 }
                                             },
+                                            label = { Text("Máx BPM", maxLines = 1) },
                                             singleLine = true,
                                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                            modifier = Modifier.width(64.dp)
+                                            modifier = Modifier.weight(1f),
+                                            shape = RoundedCornerShape(10.dp)
                                         )
                                     }
                                 }
@@ -278,9 +302,10 @@ fun ProfileScreen(
                             OutlinedButton(
                                 onClick = { customZones = emptyMap() },
                                 modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(12.dp)
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 12.dp)
                             ) {
-                                Text("Auto %", fontSize = 12.sp)
+                                Text("Auto %", fontSize = 13.sp, maxLines = 1)
                             }
                         }
                         Button(
@@ -291,9 +316,10 @@ fun ProfileScreen(
                             },
                             modifier = Modifier.weight(1.6f),
                             shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = StravaOrange)
                         ) {
-                            Text("Guardar Zonas", fontWeight = FontWeight.Bold)
+                            Text("Guardar Zonas", fontWeight = FontWeight.Bold, maxLines = 1)
                         }
                     }
                 }
@@ -384,30 +410,33 @@ fun ProfileScreen(
                         onClick = onOpenRoutineEditor,
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = StravaOrange)
                     ) {
                         Icon(Icons.Rounded.EditCalendar, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Abrir Editor Visual de Rutinas y Ciclo", fontWeight = FontWeight.Bold)
+                        Text("Editor de Rutinas y Ciclo", fontWeight = FontWeight.Bold, maxLines = 1)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                         OutlinedButton(
                             onClick = { exportPlanLauncher.launch("paincave-plan-${LocalDate.now()}.json") },
                             modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(12.dp)
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 11.dp)
                         ) {
                             Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(5.dp))
-                            Text("Exportar Plan", fontSize = 12.sp)
+                            Text("Exportar Plan", fontSize = 12.sp, maxLines = 1)
                         }
                         OutlinedButton(
                             onClick = { importPlanLauncher.launch(arrayOf("application/json", "*/*")) },
                             modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(12.dp)
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 11.dp)
                         ) {
                             Icon(Icons.Rounded.Upload, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(5.dp))
-                            Text("Importar Plan", fontSize = 12.sp)
+                            Text("Importar Plan", fontSize = 12.sp, maxLines = 1)
                         }
                     }
                 }
@@ -428,21 +457,23 @@ fun ProfileScreen(
                         OutlinedButton(
                             onClick = { exportBackupLauncher.launch("paincave-android-backup-${LocalDate.now()}.json") },
                             modifier = Modifier.weight(1f),
-                            shape = RoundedCornerShape(12.dp)
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 11.dp)
                         ) {
                             Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(5.dp))
-                            Text("Exportar Todo", fontSize = 12.sp)
+                            Text("Exportar Todo", fontSize = 12.sp, maxLines = 1)
                         }
                         Button(
                             onClick = { importBackupLauncher.launch(arrayOf("application/json", "*/*")) },
                             modifier = Modifier.weight(1f),
                             shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 11.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = palette.surfaceElevated, contentColor = palette.textPrimary)
                         ) {
                             Icon(Icons.Rounded.Upload, contentDescription = null, tint = StravaOrange, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(5.dp))
-                            Text("Importar JSON", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text("Importar JSON", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                         }
                     }
                 }

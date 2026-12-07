@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -25,10 +26,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.EmojiEvents
-import androidx.compose.material.icons.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Terrain
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -53,6 +54,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -155,7 +157,8 @@ fun ProgressScreen(
                 AthleticCard {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         CardHeaderWithHelp(
-                            title = "Evolución de Nivel y Fatiga (6 semanas)",
+                            title = "Evolución de Nivel y Fatiga",
+                            subtitle = "Últimas 6 semanas",
                             showHelp = showHelp,
                             onToggleHelp = { showHelp = !showHelp }
                         )
@@ -197,7 +200,8 @@ fun ProgressScreen(
                     AthleticCard {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             CardHeaderWithHelp(
-                                title = "Eficiencia Cardíaca (¿Rindes más con menos pulso?)",
+                                title = "Eficiencia Cardíaca",
+                                subtitle = "¿Mantienes el pulso estable durante la sesión?",
                                 showHelp = showHelp,
                                 onToggleHelp = { showHelp = !showHelp }
                             )
@@ -231,7 +235,8 @@ fun ProgressScreen(
                 AthleticCard {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         CardHeaderWithHelp(
-                            title = "Tiempo por Zona · Últimos 30 días",
+                            title = "Tiempo por Zona",
+                            subtitle = "Últimos 30 días con pulsómetro BLE",
                             showHelp = showHelp,
                             onToggleHelp = { showHelp = !showHelp }
                         )
@@ -305,7 +310,9 @@ fun ProgressScreen(
                                         color = palette.textSecondary,
                                         fontSize = 11.sp,
                                         fontFamily = FontFamily.Monospace,
-                                        modifier = Modifier.width(68.dp)
+                                        textAlign = TextAlign.End,
+                                        maxLines = 1,
+                                        modifier = Modifier.width(78.dp)
                                     )
                                 }
                             }
@@ -467,27 +474,39 @@ fun ProgressScreen(
                         ) {
                             uiState.cycleDays.forEach { day ->
                                 val active = day.dayIndex == uiState.cycleStatus.todayCycleDay
-                                Column(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(if (active) StravaOrange else palette.surfaceElevated)
-                                        .clickable { onAlignCycleDay(day.dayIndex) }
-                                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally
-                                ) {
-                                    Text(
-                                        "D${day.dayIndex}",
-                                        color = if (active) Color.White else palette.textPrimary,
-                                        fontWeight = FontWeight.Black,
-                                        fontFamily = FontFamily.Monospace,
-                                        fontSize = 13.sp
-                                    )
-                                    Text(
-                                        if (day.isRestDay) "Desc." else day.label.take(8),
-                                        color = if (active) Color.White.copy(alpha = 0.85f) else palette.textMuted,
-                                        fontSize = 10.sp
-                                    )
-                                }
+                                    val shortCycleLabel = when {
+                                        day.isRestDay -> "Descanso"
+                                        day.label.contains("Sweet", ignoreCase = true) -> "Sweet Spot"
+                                        day.label.contains("Fondo", ignoreCase = true) -> "Fondo Z2"
+                                        day.label.contains("Fuerza", ignoreCase = true) || day.label.contains("SFR", ignoreCase = true) -> "Fuerza"
+                                        day.label.contains("Umbral", ignoreCase = true) || day.label.contains("VO2", ignoreCase = true) -> "Umbral"
+                                        day.label.contains("Cadencia", ignoreCase = true) -> "Cadencia"
+                                        else -> day.label.take(10)
+                                    }
+                                    Column(
+                                        modifier = Modifier
+                                            .widthIn(min = 68.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(if (active) StravaOrange else palette.surfaceElevated)
+                                            .clickable { onAlignCycleDay(day.dayIndex) }
+                                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally
+                                    ) {
+                                        Text(
+                                            "D${day.dayIndex}",
+                                            color = if (active) Color.White else palette.textPrimary,
+                                            fontWeight = FontWeight.Black,
+                                            fontFamily = FontFamily.Monospace,
+                                            fontSize = 13.sp,
+                                            maxLines = 1
+                                        )
+                                        Text(
+                                            shortCycleLabel,
+                                            color = if (active) Color.White.copy(alpha = 0.9f) else palette.textMuted,
+                                            fontSize = 10.sp,
+                                            maxLines = 1
+                                        )
+                                    }
                             }
                         }
                     }
@@ -607,12 +626,12 @@ private fun TodayStatusHeroCard(fitness: FitnessSummary) {
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 val deltaText = when {
-                    fitness.ctlDelta14d > 0.2 -> "▲ +${fitness.ctlDelta14d} (14d)"
-                    fitness.ctlDelta14d < -0.2 -> "▼ ${fitness.ctlDelta14d} (14d)"
-                    else -> "Estable (14d)"
+                    fitness.ctlDelta14d > 0.2 -> "▲ +${fitness.ctlDelta14d}"
+                    fitness.ctlDelta14d < -0.2 -> "▼ ${fitness.ctlDelta14d}"
+                    else -> "Estable"
                 }
                 StatusPillarBox(
-                    title = "NIVEL FÍSICO",
+                    title = "NIVEL",
                     value = "%.0f".format(fitness.currentCtl),
                     sub = deltaText,
                     accent = StravaOrange,
@@ -621,14 +640,14 @@ private fun TodayStatusHeroCard(fitness: FitnessSummary) {
                 StatusPillarBox(
                     title = "FATIGA 7D",
                     value = "%.0f".format(fitness.currentAtl),
-                    sub = "Carga semana",
+                    sub = "Últ. 7 días",
                     accent = AmberGold,
                     modifier = Modifier.weight(1f)
                 )
                 StatusPillarBox(
                     title = "FRESCURA",
                     value = "${if (fitness.currentTsb > 0) "+" else ""}%.0f".format(fitness.currentTsb),
-                    sub = if (fitness.currentTsb >= 0) "Piernas frescas" else "En carga",
+                    sub = if (fitness.currentTsb >= 0) "Fresco" else "En carga",
                     accent = statusColor,
                     modifier = Modifier.weight(1f)
                 )
@@ -661,13 +680,33 @@ private fun StatusPillarBox(
 }
 
 @Composable
-private fun CardHeaderWithHelp(title: String, showHelp: Boolean, onToggleHelp: () -> Unit) {
+private fun CardHeaderWithHelp(
+    title: String,
+    subtitle: String? = null,
+    showHelp: Boolean,
+    onToggleHelp: () -> Unit
+) {
+    val palette = LocalPainCavePalette.current
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        SectionLabel(title, modifier = Modifier.weight(1f))
+        Column(modifier = Modifier.weight(1f).padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = title,
+                color = palette.textPrimary,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    color = palette.textMuted,
+                    fontSize = 12.sp
+                )
+            }
+        }
         HelpIconButton(active = showHelp, onClick = onToggleHelp)
     }
 }
@@ -677,17 +716,17 @@ private fun HelpIconButton(active: Boolean, onClick: () -> Unit) {
     val palette = LocalPainCavePalette.current
     Box(
         modifier = Modifier
-            .size(28.dp)
+            .size(30.dp)
             .clip(CircleShape)
             .background(if (active) palette.accentSoft else palette.surfaceElevated)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
         Icon(
-            Icons.Rounded.HelpOutline,
+            Icons.AutoMirrored.Rounded.HelpOutline,
             contentDescription = "Cómo leer esto",
             tint = if (active) StravaOrange else palette.textSecondary,
-            modifier = Modifier.size(16.dp)
+            modifier = Modifier.size(17.dp)
         )
     }
 }
@@ -891,9 +930,9 @@ private fun OutdoorRoutesCard(
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                RoutePrBox("MEJOR VAM", selected.bestVam?.let { "${it.toInt()} m/h" } ?: "--", Modifier.weight(1f))
-                RoutePrBox("MEJOR TIEMPO", selected.bestDurationMin?.let { "${it}m" } ?: "--", Modifier.weight(1f))
-                RoutePrBox("VEL. MEDIA PR", selected.bestAvgSpeedKmh?.let { "$it km/h" } ?: "--", Modifier.weight(1f))
+                RoutePrBox("MEJOR VAM", selected.bestVam?.let { "${it.toInt()}" } ?: "--", "m/h", Modifier.weight(1f))
+                RoutePrBox("MEJOR TIEMPO", selected.bestDurationMin?.let { "${it}m" } ?: "--", "duración", Modifier.weight(1f))
+                RoutePrBox("VELOCIDAD", selected.bestAvgSpeedKmh?.let { "$it" } ?: "--", "km/h", Modifier.weight(1f))
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -901,38 +940,58 @@ private fun OutdoorRoutesCard(
                     val isBestTime = selected.bestDurationMin != null &&
                         w.durationMinutes == selected.bestDurationMin &&
                         selected.attempts > 1
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
                             .background(palette.surfaceElevated)
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                            .padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(w.date, color = palette.textSecondary, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
-                            if (isBestTime) {
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(4.dp))
-                                        .background(AmberGold.copy(alpha = 0.20f))
-                                        .padding(horizontal = 5.dp, vertical = 1.dp)
-                                ) {
-                                    Text("PR", color = AmberGold, fontSize = 9.sp, fontWeight = FontWeight.Black)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(w.date, color = palette.textSecondary, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+                                if (isBestTime) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .background(AmberGold.copy(alpha = 0.20f))
+                                            .padding(horizontal = 5.dp, vertical = 1.dp)
+                                    ) {
+                                        Text("PR", color = AmberGold, fontSize = 9.sp, fontWeight = FontWeight.Black)
+                                    }
                                 }
                             }
+                            Text(
+                                "${w.durationMinutes} min",
+                                color = palette.textPrimary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Black,
+                                fontFamily = FontFamily.Monospace
+                            )
                         }
                         Text(
                             buildString {
-                                append("${w.durationMinutes}m")
-                                w.distanceKm?.let { append(" · ${it}km") }
-                                w.elevationGainM?.takeIf { it > 0 }?.let { append(" · +${it.toInt()}m") }
-                                w.vam?.let { append(" · ${it.toInt()} m/h") }
-                            },
-                            color = palette.textPrimary,
+                                w.distanceKm?.let { append("${it} km") }
+                                w.elevationGainM?.takeIf { it > 0 }?.let {
+                                    if (isNotEmpty()) append(" · ")
+                                    append("+${it.toInt()} m")
+                                }
+                                w.vam?.let {
+                                    if (isNotEmpty()) append(" · ")
+                                    append("VAM ${it.toInt()} m/h")
+                                }
+                                w.avgBpm?.let {
+                                    if (isNotEmpty()) append(" · ")
+                                    append("$it BPM")
+                                }
+                            }.ifEmpty { "Sin métricas adicionales" },
+                            color = palette.textSecondary,
                             fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
                             fontFamily = FontFamily.Monospace
                         )
                     }
@@ -943,17 +1002,19 @@ private fun OutdoorRoutesCard(
 }
 
 @Composable
-private fun RoutePrBox(label: String, value: String, modifier: Modifier = Modifier) {
+private fun RoutePrBox(label: String, value: String, unit: String, modifier: Modifier = Modifier) {
     val palette = LocalPainCavePalette.current
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(10.dp))
             .background(palette.surfaceElevated)
-            .padding(10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
+            .padding(horizontal = 6.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-        Text(label, color = palette.textMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold)
-        Text(value, color = EmeraldGreen, fontSize = 14.sp, fontWeight = FontWeight.Black, fontFamily = FontFamily.Monospace)
+        Text(label, color = palette.textMuted, fontSize = 9.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        Text(value, color = EmeraldGreen, fontSize = 18.sp, fontWeight = FontWeight.Black, fontFamily = FontFamily.Monospace, maxLines = 1)
+        Text(unit, color = palette.textSecondary, fontSize = 10.sp, maxLines = 1)
     }
 }
 
