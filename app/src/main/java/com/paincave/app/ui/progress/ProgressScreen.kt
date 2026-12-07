@@ -326,23 +326,17 @@ fun ProgressScreen(
                 val recent4Avg = analytics.weeklyVolume.takeLast(4).map { it.totalMinutes }.average().roundToInt()
                 AthleticCard {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column {
-                                SectionLabel("Volumen Semanal (8 semanas)")
-                                Text(
-                                    "Promedio último mes: ${formatMinutesHuman(recent4Avg)} / sem",
-                                    color = palette.textSecondary,
-                                    fontSize = 12.sp
-                                )
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                LegendDot("Gym", StravaOrange)
-                                LegendDot("Calle", EmeraldGreen)
-                            }
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            SectionLabel("Volumen Semanal (8 semanas)")
+                            Text(
+                                "Promedio último mes: ${formatMinutesHuman(recent4Avg)} / sem",
+                                color = palette.textSecondary,
+                                fontSize = 12.sp
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            LegendDot("Gym / Rodillo", StravaOrange)
+                            LegendDot("Calle", EmeraldGreen)
                         }
                         WeeklyVolumeChart(weeks = analytics.weeklyVolume)
                     }
@@ -779,7 +773,14 @@ private fun LegendDot(label: String, color: Color) {
     val palette = LocalPainCavePalette.current
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
         Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(color))
-        Text(label, color = palette.textSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        Text(
+            label,
+            color = palette.textSecondary,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            softWrap = false
+        )
     }
 }
 
@@ -1086,7 +1087,7 @@ private fun WeeklyVolumeChart(weeks: List<WeeklyVolumePoint>) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(124.dp),
+            .height(138.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.Bottom
     ) {

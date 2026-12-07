@@ -382,21 +382,41 @@ fun ProfileScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
                         Icon(Icons.Rounded.Bluetooth, contentDescription = null, tint = StravaOrange)
                         Column {
-                            Text("Pulsómetro BLE", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = palette.textPrimary)
+                            Text(
+                                "Pulsómetro BLE",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp,
+                                color = palette.textPrimary,
+                                maxLines = 1
+                            )
                             Text(
                                 text = when (bleState.connectionState) {
                                     BleConnectionState.CONNECTED -> "Conectado · ${bleState.connectedDeviceName}"
                                     else -> settings.lastBleDeviceName?.let { "Último sensor: $it" } ?: "Ningún sensor emparejado"
                                 },
                                 color = palette.textSecondary,
-                                fontSize = 12.sp
+                                fontSize = 12.sp,
+                                maxLines = 2
                             )
                         }
                     }
-                    Text("Gestionar", color = StravaOrange, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    Text(
+                        "Gestionar",
+                        color = StravaOrange,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                        softWrap = false
+                    )
                 }
             }
         }

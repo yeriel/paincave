@@ -333,9 +333,9 @@ fun BleScannerSheet(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column {
-                                Text(dev.name, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                                Text(dev.address, color = palette.textMuted, fontSize = 11.sp, fontFamily = FontFamily.Monospace)
+                            Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                                Text(dev.name, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 1)
+                                Text(dev.address, color = palette.textMuted, fontSize = 11.sp, fontFamily = FontFamily.Monospace, maxLines = 1)
                             }
                             Box(
                                 modifier = Modifier
@@ -343,7 +343,7 @@ fun BleScannerSheet(
                                     .background(palette.accentSoft)
                                     .padding(horizontal = 10.dp, vertical = 4.dp)
                             ) {
-                                Text("Conectar", color = StravaOrange, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text("Conectar", color = StravaOrange, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                             }
                         }
                     }
